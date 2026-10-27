@@ -1,6 +1,7 @@
 //! Data ingestion — odds, lines, schedules. No AI here.
 //! v1 target: the-odds-api.com (cheap, covers all launch sports).
-//! TODO(fable): swap in Betchu's own odds feed when available (PRD open question).
+//! The v1 provider remains the-odds-api.com; a Betchu feed can replace it
+//! behind `fetch_games` when that provider integration is available.
 
 use anyhow::Result;
 use chrono::Utc;

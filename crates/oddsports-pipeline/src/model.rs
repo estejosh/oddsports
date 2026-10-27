@@ -3,8 +3,9 @@
 //!
 //! v1 model is intentionally simple (market-consensus based): fair line =
 //! median across books; edge = deviation of best available price from fair.
-//! TODO(fable): replace with real projections per sport (pace/weather/injury
-//! adjusted) — the `ModelOutput` interface stays the same.
+//! The v1 model uses market consensus only. Sport-specific projections
+//! (pace/weather/injury adjusted) can replace its internals without changing
+//! the `ModelOutput` interface.
 
 use chrono::Utc;
 use oddsports_shared::{

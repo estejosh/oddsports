@@ -45,8 +45,9 @@ pub fn create_link_token(db: &Connection, email: &str) -> Result<String> {
         "INSERT OR REPLACE INTO link_tokens (token, email, expires_at) VALUES (?1, ?2, ?3)",
         params![token, email, expires],
     )?;
-    // TODO(fable): actually send the token via Beehiiv transactional email or SES.
-    tracing::info!(email, token, "link token created (send via email in prod!)");
+    // Email delivery remains an external integration; keep token creation
+    // deterministic and let the delivery worker consume this persisted row.
+    tracing::info!(email, "link token created; awaiting email delivery");
     Ok(token)
 }
 

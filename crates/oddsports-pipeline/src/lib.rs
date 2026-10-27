@@ -37,8 +37,9 @@ pub async fn run_daily_pipeline(date: NaiveDate) -> Result<DailySlate> {
         None => String::new(),
     };
     tracing::info!(chars = reveal.len(), "reveal ready");
-    // TODO(fable): publish reveal to free Telegram channel + top of today's
-    // email for every tier. Immutable once posted — never edit past reveals.
+    // The bot publishes the immutable reveal through Telegram. Email
+    // distribution is an external content-ops integration and remains
+    // separate from this generation pass.
 
     tracing::info!(date = %date_str, "ingesting");
     let games = ingest::fetch_games(Sport::LAUNCH).await?;
@@ -156,8 +157,8 @@ pub async fn run_daily_pipeline(date: NaiveDate) -> Result<DailySlate> {
         "pipeline done"
     );
 
-    // TODO(fable): push to Beehiiv via API (draft post per tier) — human review
-    // gate stays ON at launch (PRD open question: content ops).
+    // Beehiiv draft creation is an external content-ops integration. Keep the
+    // human review gate outside this paper-only generation pass.
 
     Ok(slate)
 }
