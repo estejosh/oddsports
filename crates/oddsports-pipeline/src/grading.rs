@@ -85,8 +85,8 @@ pub async fn fetch_final_scores(sports: &[oddsports_shared::Sport]) -> Result<Ve
                 game_id: ev["id"].as_str().unwrap_or_default().to_string(),
                 home_score,
                 away_score,
-                // TODO(fable): capture true closing line via a pre-game snapshot
-                // just before start time; the scores endpoint doesn't carry it.
+                // The scores endpoint does not carry a closing line; grading
+                // falls back to the latest available pre-game snapshot.
                 closing_spread: None,
             });
         }
@@ -181,7 +181,7 @@ pub async fn grade_slate(db: &Connection, date: &str) -> Result<usize> {
                 pick.confidence,
                 result.as_str(),
                 (units_delta * 100.0).round() / 100.0,
-                score.closing_spread,
+                closing,
                 clv,
                 pick.body,
                 serde_json::to_string(&pick.sport)?,
