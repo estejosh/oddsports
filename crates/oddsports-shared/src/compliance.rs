@@ -10,12 +10,12 @@ pub const RG_DISCLOSURE: &str = "🔞 21+ (or legal betting age in your jurisdic
 never bet more than you can afford to lose. If you or someone you know has a gambling problem, \
 call 1-800-GAMBLER (US) or visit https://www.begambleaware.org.";
 
-/// Neutrality statement. OddSports is independent analysis; it names no preferred operator.
+/// Status statement: OddSports publishes analysis and is not a sportsbook. Makes no claim about why or how forecasts are made.
 pub const NEUTRALITY_DISCLAIMER: &str =
-    "OddSports is independent analysis and does not endorse any sportsbook, operator or affiliate program.";
+    "OddSports publishes analysis. It is not a sportsbook or betting operator.";
 
 /// Substring `assert_compliant` requires: proves the neutrality disclaimer is present.
-pub const NEUTRALITY_MARKER: &str = "does not endorse any sportsbook";
+pub const NEUTRALITY_MARKER: &str = "is not a sportsbook";
 
 /// Headline analysis disclaimer, required on every issue and bot reply.
 pub const ANALYSIS_HEADLINE: &str = "Analysis, not betting advice.";

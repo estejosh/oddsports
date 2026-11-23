@@ -223,7 +223,7 @@ mod tests {
         for tier in [Tier::Free, Tier::Starter, Tier::Analyst, Tier::Sharp] {
             let body = render_pick(&Templates::builtin(), &g, &mo(), tier, "ok", None).unwrap();
             assert!(body.contains("Analysis, not betting advice."));
-            assert!(body.contains("does not endorse any sportsbook"));
+            assert!(body.contains("is not a sportsbook"));
             assert!(body.contains("1-800-GAMBLER"));
         }
     }
@@ -322,7 +322,7 @@ mod tests {
         let g = market();
         let body = render_pick(&Templates::with_dir(&d), &g, &mo(), Tier::Free, "ok", None).unwrap();
         assert!(body.starts_with("PRIVATE LAYOUT :: Celtics -4.5 :: Knicks @ Celtics"));
-        assert!(body.contains("does not endorse any sportsbook"));
+        assert!(body.contains("is not a sportsbook"));
         assert!(body.contains("1-800-GAMBLER"));
     }
 

@@ -110,10 +110,12 @@ impl Vendors {
         let mut lines = Vec::new();
         if self.list.iter().any(|v| v.commission) {
             lines.push(
-                "OddSports may earn a commission if you sign up with a sportsbook through links on this page. \
-                 Commissions never affect our forecasts.",
+                "OddSports may earn a commission if you sign up with a sportsbook through links on this page.",
             );
         }
+        lines.push(
+            "Sportsbooks can track visits that come through these links. OddSports does not track your clicks directly.",
+        );
         lines.push("Vendors are listed alphabetically for reference only; no endorsement.");
         Some(lines.join(" "))
     }
@@ -163,7 +165,7 @@ mod tests {
     fn commission_notice_comes_from_the_flag() {
         let b = Vendors::from_json(THREE).unwrap().block("email", "Free", "g1");
         assert!(b.contains("may earn a commission if you sign up"));
-        assert!(b.contains("never affect our forecasts"));
+        assert!(!b.contains("affect our forecasts") && b.contains("does not track your clicks directly"));
         assert!(!b.to_lowercase().contains("affiliated"));
         assert!(b.contains("no endorsement"));
     }

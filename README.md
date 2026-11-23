@@ -2,7 +2,7 @@
 
 A vendor-neutral odds-analysis engine. It aggregates odds from public sources, removes the vig, and publishes **our own estimated fair odds** and the edge versus market consensus — via a Beehiiv newsletter and a Telegram bot. A public, immutable track record grades every published pick.
 
-> **Analysis, not betting advice.** OddSports is independent analysis and does not endorse any sportsbook, operator or affiliate program. Nothing here is financial advice and no outcome is certain. 21+ (or legal age in your jurisdiction); gambling involves risk — 1-800-GAMBLER.
+> **Analysis, not betting advice.** OddSports publishes analysis. It is not a sportsbook or betting operator. Nothing here is financial advice and no outcome is certain. 21+ (or legal age in your jurisdiction); gambling involves risk — 1-800-GAMBLER.
 
 **Read [PRD.md](./PRD.md) first.** [docs/FABLE_HANDOFF.md](./docs/FABLE_HANDOFF.md) is the build order. [docs/DATA_SOURCES.md](./docs/DATA_SOURCES.md) lists every data source with its licence and attribution terms.
 
