@@ -23,6 +23,14 @@ pub(crate) fn espn_path(sport: Sport) -> Option<&'static str> {
         Sport::Nhl => Some("hockey/nhl"),
         Sport::SoccerEpl => Some("soccer/eng.1"),
         Sport::SoccerUcl => Some("soccer/uefa.champions"),
+        Sport::Ncaaf => Some("football/college-football"),
+        Sport::Ncaab => Some("basketball/mens-college-basketball"),
+        Sport::LaLiga => Some("soccer/esp.1"),
+        Sport::Bundesliga => Some("soccer/ger.1"),
+        Sport::SerieA => Some("soccer/ita.1"),
+        Sport::Ligue1 => Some("soccer/fra.1"),
+        Sport::Mls => Some("soccer/usa.1"),
+        Sport::Wnba => Some("basketball/wnba"),
         Sport::Mma | Sport::Boxing => None,
     }
 }

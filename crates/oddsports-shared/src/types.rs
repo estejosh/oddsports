@@ -14,9 +14,19 @@ pub enum Sport {
     SoccerUcl,
     Mma,
     Boxing,
+    Ncaaf,
+    Ncaab,
+    LaLiga,
+    Bundesliga,
+    SerieA,
+    Ligue1,
+    Mls,
+    Wnba,
 }
 
 impl Sport {
+    /// Every league the pipeline will consider. Leagues out of season or with
+    /// no games in the next 24h are filtered out per run (see sources.rs).
     pub const LAUNCH: &'static [Sport] = &[
         Sport::Nfl,
         Sport::Nba,
@@ -26,6 +36,14 @@ impl Sport {
         Sport::SoccerUcl,
         Sport::Mma,
         Sport::Boxing,
+        Sport::Ncaaf,
+        Sport::Ncaab,
+        Sport::LaLiga,
+        Sport::Bundesliga,
+        Sport::SerieA,
+        Sport::Ligue1,
+        Sport::Mls,
+        Sport::Wnba,
     ];
 
     /// the-odds-api.com sport keys.
@@ -39,6 +57,23 @@ impl Sport {
             Sport::SoccerUcl => "soccer_uefa_champs_league",
             Sport::Mma => "mma_mixed_martial_arts",
             Sport::Boxing => "boxing_boxing",
+            Sport::Ncaaf => "americanfootball_ncaaf",
+            Sport::Ncaab => "basketball_ncaab",
+            Sport::LaLiga => "soccer_spain_la_liga",
+            Sport::Bundesliga => "soccer_germany_bundesliga",
+            Sport::SerieA => "soccer_italy_serie_a",
+            Sport::Ligue1 => "soccer_france_ligue_one",
+            Sport::Mls => "soccer_usa_mls",
+            Sport::Wnba => "basketball_wnba",
+        }
+    }
+
+    /// Markets requested per odds call. One credit per market per region
+    /// (regions=us). Free tier: spreads only where they are the main market.
+    pub fn markets(&self) -> &'static str {
+        match self {
+            Sport::Nfl | Sport::Nba | Sport::Nhl => "h2h,spreads",
+            _ => "h2h",
         }
     }
 }

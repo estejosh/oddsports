@@ -6,10 +6,16 @@ async fn main() -> Result<()> {
     tracing_subscriber::fmt::init();
     match std::env::args().nth(1).as_deref() {
         // `oddsports-pipeline snapshot` — every 15–30 min via timer (steam + CLV data).
-        Some("snapshot") => {
-            let rows = oddsports_pipeline::run_snapshot().await?;
-            println!("snapshot: {rows} line rows saved");
-        }
+        Some("snapshot") => match oddsports_pipeline::run_snapshot().await {
+            Ok(rows) => println!("snapshot: {rows} line rows saved"),
+            Err(e) => {
+                oddsports_pipeline::sources::alert(&format!("oddsports snapshot failed: {e}")).await;
+                return Err(e);
+            }
+        },
+        // `oddsports-pipeline plan` — free calls only: which leagues a run would
+        // pull odds for, the credits it spends, and the monthly projection.
+        Some("plan") => oddsports_pipeline::sources::dry_run().await?,
         // `oddsports-pipeline grade` — grading catch-up only; no slate
         // generation, no AI spend. Safe to run any time.
         Some("grade") => {
@@ -42,7 +48,13 @@ async fn main() -> Result<()> {
         }
         // Default: full daily generation pass.
         _ => {
-            let slate = oddsports_pipeline::run_daily_pipeline(oddsports_pipeline::today()).await?;
+            let slate = match oddsports_pipeline::run_daily_pipeline(oddsports_pipeline::today()).await {
+                Ok(s) => s,
+                Err(e) => {
+                    oddsports_pipeline::sources::alert(&format!("oddsports daily run failed: {e}")).await;
+                    return Err(e);
+                }
+            };
             println!(
                 "slate {}: {} blocks, ${:.4} AI cost ({} in / {} out tokens)",
                 slate.date,

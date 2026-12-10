@@ -9,6 +9,7 @@
 //! Selective publication would destroy the record's value and is a
 //! deceptive-marketing exposure.
 
+use crate::sources;
 use crate::store::load_slate;
 use anyhow::Result;
 use oddsports_shared::{DailySlate, PickBlock, PickTeam};
@@ -44,6 +45,8 @@ pub struct FinalScore {
     pub closing_spread: Option<f64>,
 }
 
+/// Odds-API scores: FALLBACK only. ESPN grades first (see grade_slate), so this
+/// runs only for picks ESPN could not settle, and stops at the monthly reserve.
 pub async fn fetch_final_scores(sports: &[oddsports_shared::Sport]) -> Result<Vec<FinalScore>> {
     let (Ok(base), Ok(key)) = (std::env::var("ODDS_API_BASE"), std::env::var("ODDS_API_KEY")) else {
         tracing::warn!("ODDS_API_* not configured — cannot grade");
@@ -51,8 +54,15 @@ pub async fn fetch_final_scores(sports: &[oddsports_shared::Sport]) -> Result<Ve
     };
     let client = reqwest::Client::new();
     let mut scores = Vec::new();
+    let Some(mut budget) = sources::budget_now().await? else {
+        return Ok(vec![]);
+    };
 
     for sport in sports {
+        if budget.spendable() < 1 {
+            tracing::warn!("no spendable odds credits — scores fallback skipped");
+            break;
+        }
         // daysFrom=3 is the API max — grading catches up on missed days, but
         // anything older than the score history window is lost for good.
         let url = format!(
@@ -60,6 +70,9 @@ pub async fn fetch_final_scores(sports: &[oddsports_shared::Sport]) -> Result<Ve
             sport.odds_api_key()
         );
         let res = client.get(&url).send().await?;
+        if let Some(b) = sources::read_budget(&res, "scores") {
+            budget = b;
+        }
         if !res.status().is_success() {
             tracing::warn!(sport = ?sport, status = %res.status(), "scores fetch skipped");
             continue;
@@ -100,21 +113,16 @@ pub async fn grade_slate(db: &Connection, date: &str) -> Result<usize> {
         tracing::warn!(date, "no slate to grade");
         return Ok(0);
     };
-    let sports: Vec<oddsports_shared::Sport> = {
+    let mut sports: Vec<oddsports_shared::Sport> = {
         let mut v: Vec<_> = slate.picks.iter().map(|p| p.sport).collect();
         v.sort_by_key(|s| s.odds_api_key());
         v.dedup();
         v
     };
-    let scores: HashMap<String, FinalScore> = fetch_final_scores(&sports)
-        .await?
-        .into_iter()
-        .map(|s| (s.game_id.clone(), s))
-        .collect();
 
-    // Oracle v0 (docs/SPORTS_ORACLE.md): public sources cover what the odds
-    // API no longer has — its score history is ~3 days, ESPN's goes back
-    // years. Query the slate date and the day after (games cross midnight UTC).
+    // Oracle v0 (docs/SPORTS_ORACLE.md): ESPN grades. Its history goes back
+    // years, and it is free. Query the slate date and the day after (games
+    // cross midnight UTC).
     let client = reqwest::Client::new();
     let mut dates = vec![date.to_string()];
     if let Ok(d) = chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d") {
@@ -122,29 +130,34 @@ pub async fn grade_slate(db: &Connection, date: &str) -> Result<usize> {
     }
     let public = crate::scores::fetch_public_scores(&client, &sports, &dates).await?;
 
+    // The odds API is the fallback: called only for sports with a pick ESPN
+    // could not settle (credits are scarce).
+    sports = deepest_blocks(&slate)
+        .into_iter()
+        .filter(|p| crate::scores::lookup(&public, &p.matchup).is_none())
+        .map(|p| p.sport)
+        .collect();
+    sports.sort_by_key(|s| s.odds_api_key());
+    sports.dedup();
+    let fallback: HashMap<String, FinalScore> = fetch_final_scores(&sports)
+        .await?
+        .into_iter()
+        .map(|s| (s.game_id.clone(), s))
+        .collect();
+
     let mut graded = 0;
     for pick in deepest_blocks(&slate) {
-        let api = scores.get(&pick.game_id);
-        let pub_score = crate::scores::lookup(&public, &pick.matchup);
-        let score: FinalScore = match (api, pub_score) {
-            // Sources contradict → never grade from disputed data.
-            (Some(a), Some((h, aw))) if (a.home_score, a.away_score) != (h, aw) => {
-                tracing::warn!(
-                    game = %pick.matchup,
-                    api = format!("{}-{}", a.home_score, a.away_score),
-                    public = format!("{h}-{aw}"),
-                    "score sources disagree — leaving unsettled"
-                );
-                continue;
-            }
-            (Some(a), _) => a.clone(),
-            (None, Some((h, aw))) => FinalScore {
+        let score: FinalScore = match crate::scores::lookup(&public, &pick.matchup) {
+            Some((h, aw)) => FinalScore {
                 game_id: pick.game_id.clone(),
                 home_score: h,
                 away_score: aw,
                 closing_spread: None,
             },
-            (None, None) => continue, // not settled yet
+            None => match fallback.get(&pick.game_id) {
+                Some(a) => a.clone(),
+                None => continue, // not settled yet
+            },
         };
         let score = &score;
 

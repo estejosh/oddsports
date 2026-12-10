@@ -13,8 +13,9 @@ This document lists every data source the OddSports codebase calls, their licens
 - **Terms link:** https://the-odds-api.com/terms.html
 - **Attribution:** Must include a link back to the-odds-api.com when displaying odds
 - **Redistribution:** Free tier allows non-commercial redistribution; paid tiers may have broader rights
-- **Rate limits:** Free tier ~500 requests/month; production use requires a paid account
-- **Current usage:** ODDS_API_KEY and ODDS_API_BASE environment variables (default: free tier endpoint)
+- **Rate limits:** Free tier 500 credits/month (one credit per market per region). Every run reads x-requests-remaining / x-requests-used, keeps a 10% reserve, and drops the lowest-volume leagues first when short. Production use requires a paid account
+- **Current usage:** ODDS_API_KEY and ODDS_API_BASE environment variables (default: free tier endpoint). /sports and /events are free and gate which leagues are called (in season, games in the next 24h). Markets: h2h,spreads for NFL/NBA/NHL; h2h for the rest; regions=us
+- **Leagues:** NFL, NBA, MLB, NHL, EPL, UCL, MMA, Boxing, NCAAF, NCAAB, La Liga, Bundesliga, Serie A, Ligue 1, MLS, WNBA
 - **Replacement plan:** HoneMesh sports oracle v2 (docs/SPORTS_ORACLE.md) will phase this out
 
 ---
@@ -30,7 +31,7 @@ This document lists every data source the OddSports codebase calls, their licens
 - **Endpoint:** `https://site.api.espn.com/apis/site/v2/sports/{league}/scoreboard?dates={date}`
 - **Attribution:** No explicit attribution requirement in public API terms
 - **Redistribution:** Covered under ESPN's Terms of Use; non-commercial, non-business use is generally permitted
-- **Coverage:** NFL, NBA, MLB, NHL, EPL (England Division 1), UEFA Champions League
+- **Coverage:** NFL, NBA, MLB, NHL, EPL (England Division 1), UEFA Champions League, NCAAF, NCAAB, La Liga, Bundesliga, Serie A, Ligue 1, MLS, WNBA. Grades first; The Odds API scores are the fallback only
 - **Limitations:** Fight sports (MMA, Boxing) not available via public scoreboard endpoint
 - **Usage:** `crates/oddsports-pipeline/src/scores.rs` — fetch_public_scores()
 - **Fallback behavior:** If ESPN is unavailable, grading is deferred; no error is raised

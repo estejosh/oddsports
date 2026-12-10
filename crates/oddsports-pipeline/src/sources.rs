@@ -2,11 +2,21 @@
 //! Reads an Odds-API-shaped feed from ODDS_API_BASE / ODDS_API_KEY (see
 //! docs/DATA_SOURCES.md for terms and attribution). Any feed that returns the
 //! same JSON shape can be pointed at; nothing here names or favours a book.
+//!
+//! Free-tier plan (500 credits/month). Each run:
+//!   1. `/sports` and `/events` (both free): keep in-season leagues that have
+//!      a game in the next 24h.
+//!   2. Odds only for those leagues, one credit per market per region
+//!      (regions=us). Highest-volume leagues first; the lowest-volume ones are
+//!      dropped when credits are short. Never spend the 10% monthly reserve.
+//!   3. Every response carries x-requests-remaining / x-requests-used; both
+//!      are logged, and the reserve is read from them, not hard-coded.
 
-use anyhow::Result;
-use chrono::Utc;
+use anyhow::{bail, Result};
+use chrono::{DateTime, Duration, Utc};
 use oddsports_shared::{BookLine, Game, Sport};
 use serde::Deserialize;
+use std::collections::HashSet;
 use std::env;
 
 #[derive(Deserialize)]
@@ -40,31 +50,310 @@ struct ApiOutcome {
     point: Option<f64>,
 }
 
-pub async fn fetch_games(sports: &[Sport]) -> Result<Vec<Game>> {
+#[derive(Deserialize)]
+struct ApiSport {
+    key: String,
+    active: bool,
+}
+
+#[derive(Deserialize)]
+struct ApiEventTime {
+    commence_time: String,
+}
+
+/// Monthly credit counters as the feed reports them on every call.
+#[derive(Debug, Clone, Copy)]
+pub struct Budget {
+    pub remaining: u32,
+    pub total: u32,
+}
+
+impl Budget {
+    /// 10% of the monthly allowance is kept back and never spent.
+    pub fn reserve(&self) -> u32 {
+        self.total / 10
+    }
+
+    pub fn spendable(&self) -> u32 {
+        self.remaining.saturating_sub(self.reserve())
+    }
+
+    pub fn low(&self) -> bool {
+        self.remaining <= self.reserve()
+    }
+}
+
+fn feed() -> Option<(String, String)> {
     let (Ok(base), Ok(key)) = (env::var("ODDS_API_BASE"), env::var("ODDS_API_KEY")) else {
+        return None;
+    };
+    Some((base, key))
+}
+
+/// Read the credit counters off a response and log them. None if the headers are absent.
+pub fn read_budget(res: &reqwest::Response, call: &str) -> Option<Budget> {
+    let num =
+        |name: &str| -> Option<u32> { res.headers().get(name)?.to_str().ok()?.trim().parse().ok() };
+    let remaining = num("x-requests-remaining")?;
+    let used = num("x-requests-used")?;
+    let b = Budget {
+        remaining,
+        total: remaining + used,
+    };
+    tracing::info!(
+        call,
+        remaining,
+        used,
+        reserve = b.reserve(),
+        "odds-api credits"
+    );
+    Some(b)
+}
+
+/// Credits one odds call costs: one per market per region (regions=us).
+pub fn credit_cost(sport: Sport) -> u32 {
+    sport.markets().split(',').count() as u32
+}
+
+/// Which leagues to call, highest volume (games in the window) first, within
+/// `spendable` credits. Strict priority: the first league that does not fit
+/// ends the list, so the lowest-volume leagues are always the ones dropped.
+pub fn plan_run(mut candidates: Vec<(Sport, usize)>, spendable: u32) -> (Vec<Planned>, Vec<Sport>) {
+    candidates.sort_by(|a, b| {
+        b.1.cmp(&a.1)
+            .then_with(|| a.0.odds_api_key().cmp(b.0.odds_api_key()))
+    });
+    let mut left = spendable;
+    let mut take = Vec::new();
+    let mut dropped = Vec::new();
+    for (sport, games_24h) in candidates {
+        let credits = credit_cost(sport);
+        if dropped.is_empty() && credits <= left {
+            left -= credits;
+            take.push(Planned {
+                sport,
+                games_24h,
+                credits,
+            });
+        } else {
+            dropped.push(sport);
+        }
+    }
+    (take, dropped)
+}
+
+#[derive(Debug, Clone)]
+pub struct Planned {
+    pub sport: Sport,
+    pub games_24h: usize,
+    pub credits: u32,
+}
+
+pub struct Plan {
+    pub budget: Budget,
+    pub take: Vec<Planned>,
+    pub dropped: Vec<Sport>,
+}
+
+/// Runs per day: the daily generation pass plus snapshot runs
+/// (ODDS_SNAPSHOT_RUNS_PER_DAY, default 1). Used only for the monthly projection.
+fn runs_per_day() -> u32 {
+    1 + env::var("ODDS_SNAPSHOT_RUNS_PER_DAY")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1)
+}
+
+pub fn projected_monthly(per_run: u32, runs_per_day: u32) -> u32 {
+    per_run * runs_per_day * 30
+}
+
+fn starts_within_day(iso: &str) -> bool {
+    let Ok(t) = DateTime::parse_from_rfc3339(iso) else {
+        return false;
+    };
+    let now = Utc::now();
+    let t = t.with_timezone(&Utc);
+    t >= now && t <= now + Duration::hours(24)
+}
+
+/// Free: the in-season league keys and the credit counters. Spends nothing.
+async fn sports_list(
+    client: &reqwest::Client,
+    base: &str,
+    key: &str,
+) -> Result<(HashSet<String>, Option<Budget>)> {
+    let res = client
+        .get(format!("{base}/sports?apiKey={key}"))
+        .send()
+        .await?;
+    let budget = read_budget(&res, "sports");
+    if !res.status().is_success() {
+        bail!("sports list failed: {}", res.status());
+    }
+    let active = res
+        .json::<Vec<ApiSport>>()
+        .await?
+        .into_iter()
+        .filter(|s| s.active)
+        .map(|s| s.key)
+        .collect();
+    Ok((active, budget))
+}
+
+/// Free calls only (/sports, /events): the leagues to call this run and the credit counters.
+pub async fn plan_slate(
+    client: &reqwest::Client,
+    base: &str,
+    key: &str,
+    sports: &[Sport],
+) -> Result<Plan> {
+    let (active, budget) = sports_list(client, base, key).await?;
+    let budget = budget.unwrap_or(Budget {
+        remaining: 0,
+        total: 0,
+    });
+    let mut candidates = Vec::new();
+    for sport in sports {
+        let k = sport.odds_api_key();
+        if !active.contains(k) {
+            continue;
+        }
+        let res = client
+            .get(format!("{base}/sports/{k}/events?apiKey={key}"))
+            .send()
+            .await?;
+        if !res.status().is_success() {
+            tracing::warn!(sport = ?sport, status = %res.status(), "events skipped");
+            continue;
+        }
+        let events: Vec<ApiEventTime> = res.json().await?;
+        let games = events
+            .iter()
+            .filter(|e| starts_within_day(&e.commence_time))
+            .count();
+        if games > 0 {
+            candidates.push((*sport, games));
+        }
+    }
+    let (take, dropped) = plan_run(candidates, budget.spendable());
+    Ok(Plan {
+        budget,
+        take,
+        dropped,
+    })
+}
+
+pub async fn fetch_games(sports: &[Sport]) -> Result<Vec<Game>> {
+    let Some((base, key)) = feed() else {
         tracing::warn!("ODDS_API_* not configured — returning empty slate");
         return Ok(vec![]);
     };
 
     let client = reqwest::Client::new();
+    let plan = plan_slate(&client, &base, &key, sports).await?;
+    let mut budget = plan.budget;
     let mut games = Vec::new();
 
-    for sport in sports {
+    for p in &plan.take {
+        // Re-check against the live counter: another run may have spent credits since the plan.
+        if budget.spendable() < p.credits {
+            tracing::warn!(sport = ?p.sport, "no spendable credits left — skipping league");
+            continue;
+        }
         let url = format!(
-            "{base}/sports/{}/odds?regions=us&markets=h2h,spreads,totals&oddsFormat=american&apiKey={key}",
-            sport.odds_api_key()
+            "{base}/sports/{}/odds?regions=us&markets={}&oddsFormat=american&apiKey={key}",
+            p.sport.odds_api_key(),
+            p.sport.markets()
         );
         let res = client.get(&url).send().await?;
+        if let Some(b) = read_budget(&res, "odds") {
+            budget = b;
+        }
         if !res.status().is_success() {
-            tracing::warn!(sport = ?sport, status = %res.status(), "skipping sport");
+            tracing::warn!(sport = ?p.sport, status = %res.status(), "skipping sport");
             continue;
         }
         let events: Vec<ApiEvent> = res.json().await?;
-        for ev in events {
-            games.push(normalize(*sport, ev));
-        }
+        games.extend(events.into_iter().map(|ev| normalize(p.sport, ev)));
+    }
+
+    tracing::info!(
+        games = games.len(),
+        leagues = plan.take.len(),
+        dropped = ?plan.dropped,
+        remaining = budget.remaining,
+        "odds fetched"
+    );
+    if budget.low() {
+        alert(&format!(
+            "odds-api credits low: {} remaining, {} reserved. Odds calls stop at the reserve.",
+            budget.remaining,
+            budget.reserve()
+        ))
+        .await;
     }
     Ok(games)
+}
+
+/// Free: the current credit counters. None when no feed is configured.
+pub async fn budget_now() -> Result<Option<Budget>> {
+    let Some((base, key)) = feed() else {
+        return Ok(None);
+    };
+    let (_, budget) = sports_list(&reqwest::Client::new(), &base, &key).await?;
+    Ok(budget)
+}
+
+/// `plan` subcommand: free calls only. Logs the leagues and credits a run would
+/// spend, and the monthly projection. Spends no odds credits.
+pub async fn dry_run() -> Result<()> {
+    let Some((base, key)) = feed() else {
+        bail!("ODDS_API_BASE / ODDS_API_KEY not set — cannot plan");
+    };
+    let client = reqwest::Client::new();
+    let plan = plan_slate(&client, &base, &key, Sport::LAUNCH).await?;
+    for p in &plan.take {
+        println!(
+            "call   {:<28} games_24h={:<3} credits={}",
+            p.sport.odds_api_key(),
+            p.games_24h,
+            p.credits
+        );
+    }
+    for s in &plan.dropped {
+        println!("drop   {:<28} (over spendable credits)", s.odds_api_key());
+    }
+    let per_run: u32 = plan.take.iter().map(|p| p.credits).sum();
+    let runs = runs_per_day();
+    println!(
+        "budget: remaining={} total={} reserve={} spendable={}",
+        plan.budget.remaining,
+        plan.budget.total,
+        plan.budget.reserve(),
+        plan.budget.spendable()
+    );
+    println!(
+        "per run: {per_run} credits; {runs} runs/day x 30 = projected {} credits/month",
+        projected_monthly(per_run, runs)
+    );
+    Ok(())
+}
+
+/// Channel alert: always logged; POSTed to ALERT_WEBHOOK_URL when set.
+pub async fn alert(text: &str) {
+    tracing::error!(alert = text, "oddsports alert");
+    let Ok(url) = env::var("ALERT_WEBHOOK_URL") else {
+        return;
+    };
+    let sent = reqwest::Client::new()
+        .post(url)
+        .json(&serde_json::json!({ "text": text }))
+        .send()
+        .await;
+    if let Err(e) = sent {
+        tracing::warn!(error = %e, "alert not delivered");
+    }
 }
 
 fn normalize(sport: Sport, ev: ApiEvent) -> Game {
@@ -104,5 +393,77 @@ fn normalize(sport: Sport, ev: ApiEvent) -> Game {
         spread_lines: spread,
         moneyline_lines: moneyline,
         total_lines: total,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reserve_is_ten_percent_and_never_spent() {
+        let b = Budget {
+            remaining: 60,
+            total: 500,
+        };
+        assert_eq!((b.reserve(), b.spendable(), b.low()), (50, 10, false));
+        let at_reserve = Budget {
+            remaining: 50,
+            total: 500,
+        };
+        assert_eq!((at_reserve.spendable(), at_reserve.low()), (0, true));
+    }
+
+    #[test]
+    fn drops_lowest_volume_first() {
+        // NBA 2cr (9 games), NFL 2cr (5), MLS 1cr (3), WNBA 1cr (1); 3 spendable.
+        let c = vec![
+            (Sport::Mls, 3),
+            (Sport::Nba, 9),
+            (Sport::Nfl, 5),
+            (Sport::Wnba, 1),
+        ];
+        let (take, dropped) = plan_run(c, 3);
+        let taken: Vec<Sport> = take.iter().map(|p| p.sport).collect();
+        // NFL does not fit after NBA, so MLS (which would fit) is dropped too.
+        assert_eq!(taken, vec![Sport::Nba]);
+        assert_eq!(dropped, vec![Sport::Nfl, Sport::Mls, Sport::Wnba]);
+    }
+
+    #[test]
+    fn plan_never_exceeds_spendable() {
+        let c = vec![
+            (Sport::Nfl, 5),
+            (Sport::Nba, 9),
+            (Sport::Mls, 3),
+            (Sport::Wnba, 1),
+        ];
+        let (take, _) = plan_run(c, 5);
+        assert!(take.iter().map(|p| p.credits).sum::<u32>() <= 5);
+    }
+
+    #[test]
+    fn spreads_only_for_nfl_nba_nhl() {
+        assert_eq!(Sport::Nfl.markets(), "h2h,spreads");
+        assert_eq!(Sport::Nhl.markets(), "h2h,spreads");
+        assert_eq!(credit_cost(Sport::Nba), 2);
+        assert_eq!(Sport::Ncaaf.markets(), "h2h");
+        assert_eq!(credit_cost(Sport::Mls), 1);
+    }
+
+    #[test]
+    fn window_is_next_24_hours_only() {
+        let soon = (Utc::now() + Duration::hours(1)).to_rfc3339();
+        let later = (Utc::now() + Duration::hours(30)).to_rfc3339();
+        let past = (Utc::now() - Duration::hours(1)).to_rfc3339();
+        assert!(starts_within_day(&soon));
+        assert!(!starts_within_day(&later));
+        assert!(!starts_within_day(&past));
+        assert!(!starts_within_day("not a time"));
+    }
+
+    #[test]
+    fn projection_is_per_run_times_runs_times_30() {
+        assert_eq!(projected_monthly(5, 2), 300);
     }
 }
