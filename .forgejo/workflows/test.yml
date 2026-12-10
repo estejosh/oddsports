@@ -1,0 +1,61 @@
+name: test
+
+# Runs the Rust workspace test suite on every pull request, so reviewers get a log
+# from a known checkout root. Forgejo is primary; the GitHub copy is not the source of truth.
+on:
+  pull_request:
+
+concurrency:
+  group: test-${{ forgejo.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  cargo-test:
+    name: cargo test --workspace
+    runs-on: beastly
+    steps:
+      # Plain git over the server URL, the same way idle-ish checks out on beastly.
+      # The job token goes in through the environment, never the command line.
+      - name: checkout
+        env:
+          TOKEN: ${{ forgejo.token }}
+        run: |
+          mkdir -p "${{ forgejo.workspace }}" && cd "${{ forgejo.workspace }}"
+          [ -d .git ] || git init -q .
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader
+          export GIT_CONFIG_VALUE_0="Authorization: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git fetch -q --depth=1 "${{ forgejo.server_url }}/${{ forgejo.repository }}.git" "${{ forgejo.sha }}"
+          git checkout -q --force FETCH_HEAD
+          git clean -qfdx
+          git log -1 --oneline
+
+      - name: pin toolchain
+        run: |
+          # use rust-toolchain.toml or rust-toolchain if the repo pins one; otherwise stable
+          cd "${{ forgejo.workspace }}"
+          channel=stable
+          for f in rust-toolchain.toml rust-toolchain; do
+            if [ -f "$f" ]; then
+              channel=$(grep -E '^\s*channel\s*=' "$f" | head -1 | sed -E 's/.*=\s*"?([^"]+)"?.*/\1/')
+              [ -n "$channel" ] || channel=$(head -1 "$f" | tr -d '[:space:]')
+              break
+            fi
+          done
+          echo "toolchain channel: $channel"
+          rustup toolchain install "$channel" --profile minimal
+          rustup default "$channel"
+
+      - name: checkout root and cargo version
+        working-directory: ${{ forgejo.workspace }}
+        run: |
+          echo "checkout root: $(pwd)"
+          test -f Cargo.toml && grep -q '^\[workspace\]' Cargo.toml || { echo "no workspace Cargo.toml at $(pwd)"; exit 1; }
+          cargo --version
+          rustc --version
+
+      - name: cargo test --workspace
+        working-directory: ${{ forgejo.workspace }}
+        run: cargo test --workspace
