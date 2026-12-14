@@ -69,6 +69,9 @@ pub async fn fetch_final_scores(sports: &[oddsports_shared::Sport]) -> Result<Ve
             "{base}/sports/{}/scores?daysFrom=3&apiKey={key}",
             sport.odds_api_key()
         );
+        // Debit before the call: a response with no credit headers must not
+        // leave the previous, larger number standing (one credit per sport).
+        budget.remaining = budget.remaining.saturating_sub(1);
         let res = client.get(&url).send().await?;
         if let Some(b) = sources::read_budget(&res, "scores") {
             budget = b;

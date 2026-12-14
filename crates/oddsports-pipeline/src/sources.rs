@@ -151,6 +151,8 @@ pub struct Planned {
 
 pub struct Plan {
     pub budget: Budget,
+    /// Credits this run may spend: the monthly target spread over the runs.
+    pub allowance: u32,
     pub take: Vec<Planned>,
     pub dropped: Vec<Sport>,
 }
@@ -161,11 +163,27 @@ fn runs_per_day() -> u32 {
     1 + env::var("ODDS_SNAPSHOT_RUNS_PER_DAY")
         .ok()
         .and_then(|v| v.parse().ok())
-        .unwrap_or(1)
+        .unwrap_or(0)
 }
 
 pub fn projected_monthly(per_run: u32, runs_per_day: u32) -> u32 {
     per_run * runs_per_day * 30
+}
+
+/// Credits the month is allowed to cost (ODDS_MONTHLY_TARGET, default 400 of
+/// the free tier's 500). The gap to 500 is headroom on top of the 10% reserve.
+fn monthly_target() -> u32 {
+    env::var("ODDS_MONTHLY_TARGET")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(400)
+}
+
+/// Credits one run may spend if the month is to land inside the target.
+/// This, not the monthly remainder, is what bounds a run: spending every
+/// spendable credit on day one would blow the target by mid-month.
+pub fn per_run_allowance(monthly_target: u32, runs_per_day: u32) -> u32 {
+    monthly_target / (runs_per_day.max(1) * 30)
 }
 
 fn starts_within_day(iso: &str) -> bool {
@@ -209,7 +227,9 @@ pub async fn plan_slate(
     sports: &[Sport],
 ) -> Result<Plan> {
     let (active, budget) = sports_list(client, base, key).await?;
-    let budget = budget.unwrap_or(Budget {
+    // No headers means no knowledge of the month's credits, so nothing is
+    // spendable this run. Guessing high is how a free tier reaches zero.
+    let mut budget = budget.unwrap_or(Budget {
         remaining: 0,
         total: 0,
     });
@@ -223,6 +243,9 @@ pub async fn plan_slate(
             .get(format!("{base}/sports/{k}/events?apiKey={key}"))
             .send()
             .await?;
+        if let Some(b) = read_budget(&res, "events") {
+            budget = b;
+        }
         if !res.status().is_success() {
             tracing::warn!(sport = ?sport, status = %res.status(), "events skipped");
             continue;
@@ -236,9 +259,11 @@ pub async fn plan_slate(
             candidates.push((*sport, games));
         }
     }
-    let (take, dropped) = plan_run(candidates, budget.spendable());
+    let allowance = per_run_allowance(monthly_target(), runs_per_day());
+    let (take, dropped) = plan_run(candidates, budget.spendable().min(allowance));
     Ok(Plan {
         budget,
+        allowance,
         take,
         dropped,
     })
@@ -266,6 +291,9 @@ pub async fn fetch_games(sports: &[Sport]) -> Result<Vec<Game>> {
             p.sport.odds_api_key(),
             p.sport.markets()
         );
+        // Debit locally BEFORE the call. A response without credit headers
+        // then leaves a conservative counter behind, never a stale one.
+        budget.remaining = budget.remaining.saturating_sub(p.credits);
         let res = client.get(&url).send().await?;
         if let Some(b) = read_budget(&res, "odds") {
             budget = b;
@@ -327,16 +355,24 @@ pub async fn dry_run() -> Result<()> {
     let per_run: u32 = plan.take.iter().map(|p| p.credits).sum();
     let runs = runs_per_day();
     println!(
-        "budget: remaining={} total={} reserve={} spendable={}",
+        "budget: remaining={} total={} reserve={} spendable={} allowance/run={}",
         plan.budget.remaining,
         plan.budget.total,
         plan.budget.reserve(),
-        plan.budget.spendable()
+        plan.budget.spendable(),
+        plan.allowance
     );
+    let projected = projected_monthly(per_run, runs);
+    let target = monthly_target();
     println!(
-        "per run: {per_run} credits; {runs} runs/day x 30 = projected {} credits/month",
-        projected_monthly(per_run, runs)
+        "per run: {per_run} credits; {runs} runs/day x 30 = projected {projected} credits/month (target {target})"
     );
+    if projected > target {
+        alert(&format!(
+            "odds-api plan projects {projected} credits/month, over the {target} target"
+        ))
+        .await;
+    }
     Ok(())
 }
 
@@ -465,5 +501,53 @@ mod tests {
     #[test]
     fn projection_is_per_run_times_runs_times_30() {
         assert_eq!(projected_monthly(5, 2), 300);
+    }
+
+    #[test]
+    fn allowance_spreads_the_monthly_target_over_the_runs() {
+        assert_eq!(per_run_allowance(400, 1), 13);
+        assert_eq!(per_run_allowance(400, 2), 6);
+        // Never divides by zero.
+        assert_eq!(per_run_allowance(400, 0), 13);
+    }
+
+    /// The projection the hand-in quotes. A full mid-December slate — NBA and
+    /// NHL nightly, college hoops, the five European leagues, NFL on game days
+    /// — planned against the default allowance must stay inside 400/month.
+    #[test]
+    fn december_slate_projects_inside_the_monthly_target() {
+        let slate = vec![
+            (Sport::Ncaab, 20),
+            (Sport::Nba, 9),
+            (Sport::Nhl, 8),
+            (Sport::SoccerEpl, 5),
+            (Sport::SoccerUcl, 4),
+            (Sport::LaLiga, 4),
+            (Sport::Nfl, 3),
+            (Sport::Bundesliga, 3),
+            (Sport::SerieA, 3),
+            (Sport::Ligue1, 2),
+            (Sport::Ncaaf, 2),
+        ];
+        let runs = 1;
+        let allowance = per_run_allowance(400, runs);
+        let (take, _dropped) = plan_run(slate, allowance);
+        let per_run: u32 = take.iter().map(|p| p.credits).sum();
+        assert!(per_run <= allowance, "{per_run} > {allowance}");
+        let projected = projected_monthly(per_run, runs);
+        assert!(projected <= 400, "projected {projected} credits/month");
+        assert_eq!((take.len(), per_run, projected), (10, 13, 390));
+    }
+
+    #[test]
+    fn unknown_credits_mean_nothing_is_spendable() {
+        // sports_list returning no headers lands here: never spend on a guess.
+        let blind = Budget {
+            remaining: 0,
+            total: 0,
+        };
+        assert_eq!(blind.spendable(), 0);
+        assert!(blind.low());
+        assert!(plan_run(vec![(Sport::Nba, 9)], blind.spendable()).0.is_empty());
     }
 }
