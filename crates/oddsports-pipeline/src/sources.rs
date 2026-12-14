@@ -550,4 +550,85 @@ mod tests {
         assert!(blind.low());
         assert!(plan_run(vec![(Sport::Nba, 9)], blind.spendable()).0.is_empty());
     }
+
+    /// Minimal local HTTP/1.1 server (no mocking crate needed): answers
+    /// `/sports` and `/sports/<key>/events` with canned JSON and the
+    /// x-requests-* headers real odds-API responses carry. Runs `plan_slate`
+    /// against it so the free-tier dry-run path (two real HTTP round trips,
+    /// header parsing, league selection) is exercised without a live key.
+    fn spawn_mock_feed(routes: Vec<(&'static str, String, u32, u32)>) -> String {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = match stream {
+                    Ok(s) => s,
+                    Err(_) => break,
+                };
+                let mut buf = [0u8; 2048];
+                let n = match stream.read(&mut buf) {
+                    Ok(n) if n > 0 => n,
+                    _ => continue,
+                };
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let path = req.lines().next().unwrap_or("").split_whitespace().nth(1).unwrap_or("");
+                let hit = routes.iter().find(|(prefix, ..)| path.starts_with(prefix));
+                let resp = match hit {
+                    Some((_, body, remaining, used)) => format!(
+                        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\nx-requests-remaining: {remaining}\r\nx-requests-used: {used}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                        body.len()
+                    ),
+                    None => "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".to_string(),
+                };
+                let _ = stream.write_all(resp.as_bytes());
+            }
+        });
+        format!("http://{addr}")
+    }
+
+    #[tokio::test]
+    async fn plan_slate_reads_live_headers_and_picks_leagues_within_target() {
+        let soon = (Utc::now() + Duration::hours(1)).to_rfc3339();
+        let base = spawn_mock_feed(vec![
+            (
+                "/sports?",
+                serde_json::json!([
+                    {"key": "basketball_nba", "active": true},
+                    {"key": "americanfootball_nfl", "active": true},
+                ])
+                .to_string(),
+                450,
+                50,
+            ),
+            (
+                "/sports/basketball_nba/events",
+                serde_json::json!([
+                    {"commence_time": soon}, {"commence_time": soon}
+                ])
+                .to_string(),
+                449,
+                51,
+            ),
+            (
+                "/sports/americanfootball_nfl/events",
+                serde_json::json!([{"commence_time": soon}]).to_string(),
+                448,
+                52,
+            ),
+        ]);
+        let client = reqwest::Client::new();
+        let plan = plan_slate(&client, &base, "testkey", &[Sport::Nba, Sport::Nfl])
+            .await
+            .unwrap();
+        // Live headers from the LAST call (/events for NFL) drove the budget,
+        // not the first /sports response — proves /events headers are read too.
+        assert_eq!((plan.budget.remaining, plan.budget.total), (448, 500));
+        assert_eq!(plan.budget.reserve(), 50);
+        let taken: Vec<Sport> = plan.take.iter().map(|p| p.sport).collect();
+        assert_eq!(taken, vec![Sport::Nba, Sport::Nfl]);
+        let per_run: u32 = plan.take.iter().map(|p| p.credits).sum();
+        assert!(projected_monthly(per_run, 1) <= 400);
+    }
 }
