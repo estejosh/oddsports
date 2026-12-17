@@ -44,7 +44,11 @@ impl Tier {
     pub fn unlocks(&self) -> &'static [&'static str] {
         match self {
             Tier::Free => &["Top 3–5 daily picks", "Confidence stars", "Odds comparison"],
-            Tier::Starter => &["Full daily slate", "Form / H2H / injury notes", "Private Telegram channel"],
+            Tier::Starter => &[
+                "Full daily slate",
+                "Form / H2H / injury notes",
+                "Private Telegram channel",
+            ],
             Tier::Analyst => &[
                 "Model factor breakdowns",
                 "Line movement & steam tracking",

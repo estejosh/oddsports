@@ -19,7 +19,8 @@ use std::path::PathBuf;
 pub const DEFAULT_PICK: &str =
     "**{matchup}** — {side}\n\nConfidence: {stars}\n\n{fair_odds}{prose}{sizing}";
 
-pub const DEFAULT_BOT_START: &str = "🏟 *OddSports* — independent sports betting analysis with fair-odds estimation.\n\n\
+pub const DEFAULT_BOT_START: &str =
+    "🏟 *OddSports* — independent sports betting analysis with fair-odds estimation.\n\n\
 Free: top daily picks with confidence ratings. Paid tiers unlock the full slate, model breakdowns, \
 line movement, unit sizing, and live alerts.\n\n\
 Link your newsletter account: /link <email>\n\n\
@@ -42,13 +43,20 @@ impl Templates {
     /// (a neutral data-source credit required by some feeds' terms, e.g.
     /// "Market data via The Odds API (https://the-odds-api.com)").
     pub fn from_env() -> Self {
-        let get = |k: &str| std::env::var(k).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+        let get = |k: &str| {
+            std::env::var(k)
+                .ok()
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty())
+        };
         let dir = get("TEMPLATE_DIR").map(PathBuf::from);
         // Vendors: VENDORS_FILE, else vendors.json inside TEMPLATE_DIR. A bad
         // file fails CLOSED (no vendors) with a warning, never half-loads.
-        let vendors_path = get("VENDORS_FILE")
-            .map(PathBuf::from)
-            .or_else(|| dir.as_ref().map(|d| d.join("vendors.json")).filter(|p| p.exists()));
+        let vendors_path = get("VENDORS_FILE").map(PathBuf::from).or_else(|| {
+            dir.as_ref()
+                .map(|d| d.join("vendors.json"))
+                .filter(|p| p.exists())
+        });
         let vendors = match vendors_path {
             Some(p) => crate::vendors::Vendors::from_file(&p).unwrap_or_else(|e| {
                 eprintln!("WARNING: vendors not loaded ({e}); continuing with no vendors");
@@ -56,11 +64,18 @@ impl Templates {
             }),
             None => crate::vendors::Vendors::default(),
         };
-        Self { dir, attribution: get("DATA_ATTRIBUTION"), vendors }
+        Self {
+            dir,
+            attribution: get("DATA_ATTRIBUTION"),
+            vendors,
+        }
     }
 
     pub fn with_dir(dir: impl Into<PathBuf>) -> Self {
-        Self { dir: Some(dir.into()), ..Self::default() }
+        Self {
+            dir: Some(dir.into()),
+            ..Self::default()
+        }
     }
 
     pub fn with_vendors(mut self, vendors: crate::vendors::Vendors) -> Self {
@@ -149,7 +164,15 @@ mod tests {
     #[test]
     fn builtin_has_no_cta_or_operator() {
         let all = format!("{}{}", DEFAULT_PICK, DEFAULT_BOT_START).to_lowercase();
-        for bad in ["bet at", "sign up", "deposit", "referral", "affiliate", "bonus", "http"] {
+        for bad in [
+            "bet at",
+            "sign up",
+            "deposit",
+            "referral",
+            "affiliate",
+            "bonus",
+            "http",
+        ] {
             assert!(!all.contains(bad), "built-in template contains {bad:?}");
         }
     }
@@ -159,7 +182,10 @@ mod tests {
         assert_eq!(Templates::builtin().pick(), DEFAULT_PICK);
         let d = tmp("empty");
         assert_eq!(Templates::with_dir(&d).pick(), DEFAULT_PICK);
-        assert_eq!(Templates::with_dir(d.join("nope")).bot_start(), DEFAULT_BOT_START);
+        assert_eq!(
+            Templates::with_dir(d.join("nope")).bot_start(),
+            DEFAULT_BOT_START
+        );
     }
 
     #[test]

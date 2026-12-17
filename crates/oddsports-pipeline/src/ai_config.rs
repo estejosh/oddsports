@@ -43,7 +43,15 @@ impl AiConfig {
             key: first(get, &["AI_API_KEY", "HONE_API_KEY", "BTCPC_API_KEY"]),
             model_cheap: first(get, &["AI_MODEL_CHEAP", "MODEL_CHEAP"]),
             // Strong falls back to cheap so a one-model setup works.
-            model_strong: first(get, &["AI_MODEL_STRONG", "MODEL_STRONG", "AI_MODEL_CHEAP", "MODEL_CHEAP"]),
+            model_strong: first(
+                get,
+                &[
+                    "AI_MODEL_STRONG",
+                    "MODEL_STRONG",
+                    "AI_MODEL_CHEAP",
+                    "MODEL_CHEAP",
+                ],
+            ),
         }
     }
 
@@ -62,7 +70,11 @@ impl AiConfig {
     }
 
     pub fn model_for(&self, strong: bool) -> Option<&str> {
-        if strong { self.model_strong.as_deref() } else { self.model_cheap.as_deref() }
+        if strong {
+            self.model_strong.as_deref()
+        } else {
+            self.model_cheap.as_deref()
+        }
     }
 }
 
@@ -119,7 +131,10 @@ pub async fn chat_once(
     let res = req.send().await?;
     let status = res.status();
     if !status.is_success() {
-        bail!("AI endpoint returned {status}: {}", res.text().await.unwrap_or_default());
+        bail!(
+            "AI endpoint returned {status}: {}",
+            res.text().await.unwrap_or_default()
+        );
     }
     let parsed: ChatResponse = res.json().await?;
     let text = parsed
@@ -127,7 +142,11 @@ pub async fn chat_once(
         .first()
         .map(|c| c.message.content.trim().to_string())
         .unwrap_or_default();
-    Ok((text, parsed.usage.prompt_tokens, parsed.usage.completion_tokens))
+    Ok((
+        text,
+        parsed.usage.prompt_tokens,
+        parsed.usage.completion_tokens,
+    ))
 }
 
 #[cfg(test)]
@@ -136,8 +155,10 @@ mod tests {
     use std::collections::HashMap;
 
     fn cfg(pairs: &[(&str, &str)]) -> AiConfig {
-        let m: HashMap<String, String> =
-            pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let m: HashMap<String, String> = pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
         AiConfig::from_lookup(&move |k| m.get(k).cloned())
     }
 
@@ -150,7 +171,11 @@ mod tests {
 
     #[test]
     fn generic_names_configure_it() {
-        let c = cfg(&[("AI_API_BASE", "http://x:1"), ("AI_MODEL_CHEAP", "small"), ("AI_MODEL_STRONG", "big")]);
+        let c = cfg(&[
+            ("AI_API_BASE", "http://x:1"),
+            ("AI_MODEL_CHEAP", "small"),
+            ("AI_MODEL_STRONG", "big"),
+        ]);
         assert!(c.configured());
         assert_eq!(c.model_for(false), Some("small"));
         assert_eq!(c.model_for(true), Some("big"));
@@ -159,13 +184,21 @@ mod tests {
 
     #[test]
     fn generic_names_win_over_legacy() {
-        let c = cfg(&[("AI_API_BASE", "http://new"), ("HONE_API_BASE", "http://old"), ("AI_MODEL_CHEAP", "m")]);
+        let c = cfg(&[
+            ("AI_API_BASE", "http://new"),
+            ("HONE_API_BASE", "http://old"),
+            ("AI_MODEL_CHEAP", "m"),
+        ]);
         assert_eq!(c.base.as_deref(), Some("http://new"));
     }
 
     #[test]
     fn legacy_names_still_work() {
-        let c = cfg(&[("BTCPC_API_BASE", "http://old"), ("MODEL_CHEAP", "m"), ("HONE_API_KEY", "k")]);
+        let c = cfg(&[
+            ("BTCPC_API_BASE", "http://old"),
+            ("MODEL_CHEAP", "m"),
+            ("HONE_API_KEY", "k"),
+        ]);
         assert!(c.configured());
         assert_eq!(c.key.as_deref(), Some("k"));
     }
@@ -184,9 +217,18 @@ mod tests {
 
     #[test]
     fn url_handles_trailing_slash_and_v1() {
-        assert_eq!(cfg(&[("AI_API_BASE", "http://h/")]).chat_url().unwrap(), "http://h/v1/chat/completions");
-        assert_eq!(cfg(&[("AI_API_BASE", "http://h/v1")]).chat_url().unwrap(), "http://h/v1/chat/completions");
-        assert_eq!(cfg(&[("AI_API_BASE", "http://h/v1/")]).chat_url().unwrap(), "http://h/v1/chat/completions");
+        assert_eq!(
+            cfg(&[("AI_API_BASE", "http://h/")]).chat_url().unwrap(),
+            "http://h/v1/chat/completions"
+        );
+        assert_eq!(
+            cfg(&[("AI_API_BASE", "http://h/v1")]).chat_url().unwrap(),
+            "http://h/v1/chat/completions"
+        );
+        assert_eq!(
+            cfg(&[("AI_API_BASE", "http://h/v1/")]).chat_url().unwrap(),
+            "http://h/v1/chat/completions"
+        );
     }
 
     #[test]

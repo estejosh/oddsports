@@ -548,7 +548,9 @@ mod tests {
         };
         assert_eq!(blind.spendable(), 0);
         assert!(blind.low());
-        assert!(plan_run(vec![(Sport::Nba, 9)], blind.spendable()).0.is_empty());
+        assert!(plan_run(vec![(Sport::Nba, 9)], blind.spendable())
+            .0
+            .is_empty());
     }
 
     /// Minimal local HTTP/1.1 server (no mocking crate needed): answers
@@ -573,7 +575,13 @@ mod tests {
                     _ => continue,
                 };
                 let req = String::from_utf8_lossy(&buf[..n]);
-                let path = req.lines().next().unwrap_or("").split_whitespace().nth(1).unwrap_or("");
+                let path = req
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap_or("");
                 let hit = routes.iter().find(|(prefix, ..)| path.starts_with(prefix));
                 let resp = match hit {
                     Some((_, body, remaining, used)) => format!(

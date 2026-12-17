@@ -65,7 +65,10 @@ pub fn score_game(game: &Game) -> Option<OddsScore> {
 impl OddsScore {
     /// Fair American odds for (home, away).
     pub fn fair_american(&self) -> Option<(i32, i32)> {
-        Some((prob_to_american(self.home_prob)?, prob_to_american(self.away_prob)?))
+        Some((
+            prob_to_american(self.home_prob)?,
+            prob_to_american(self.away_prob)?,
+        ))
     }
 }
 
@@ -112,7 +115,12 @@ mod tests {
     #[test]
     fn edge_is_positive_when_best_price_is_longer_than_fair() {
         // three books near -150/+130, one outlier offering home at +110
-        let g = two_way(&[("a", -150, 130), ("b", -150, 130), ("c", -150, 130), ("d", 110, -130)]);
+        let g = two_way(&[
+            ("a", -150, 130),
+            ("b", -150, 130),
+            ("c", -150, 130),
+            ("d", 110, -130),
+        ]);
         let s = score_game(&g).unwrap();
         assert!(s.home_edge_pp > 0.0, "edge {}", s.home_edge_pp);
     }

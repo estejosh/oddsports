@@ -10,7 +10,10 @@ use chrono::{Duration, Utc};
 use oddsports_pipeline::grading::{build_reveal_post, rolling_record};
 use oddsports_pipeline::model::scale_units_to_bankroll;
 use oddsports_pipeline::store::{get_subscriber_by_telegram, load_slate, open_db, set_bankroll};
-use oddsports_shared::{DailySlate, PickBlock, Templates, Tier, ANALYSIS_DISCLAIMER, NEUTRALITY_DISCLAIMER, RG_DISCLOSURE};
+use oddsports_shared::{
+    DailySlate, PickBlock, Templates, Tier, ANALYSIS_DISCLAIMER, NEUTRALITY_DISCLAIMER,
+    RG_DISCLOSURE,
+};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use teloxide::{prelude::*, utils::command::BotCommands};
@@ -66,7 +69,9 @@ async fn main() -> Result<()> {
         async move {
             if let Err(e) = handle(&bot, &msg, cmd, db).await {
                 tracing::error!(error = %e, "handler error");
-                let _ = bot.send_message(msg.chat.id, "Something went wrong — try again.").await;
+                let _ = bot
+                    .send_message(msg.chat.id, "Something went wrong — try again.")
+                    .await;
             }
             Ok(())
         }
@@ -78,12 +83,18 @@ async fn main() -> Result<()> {
 async fn handle(bot: &Bot, msg: &Message, cmd: Command, db: Db) -> Result<()> {
     let user_id = msg.from.as_ref().map(|u| u.id.0 as i64).unwrap_or(0);
     if !ratelimit::allow(user_id) {
-        bot.send_message(msg.chat.id, "Slow down a little — try again in a minute. ⏳").await?;
+        bot.send_message(
+            msg.chat.id,
+            "Slow down a little — try again in a minute. ⏳",
+        )
+        .await?;
         return Ok(());
     }
     let tier = {
         let db = db.lock().unwrap();
-        get_subscriber_by_telegram(&db, user_id)?.map(|s| s.tier).unwrap_or(Tier::Free)
+        get_subscriber_by_telegram(&db, user_id)?
+            .map(|s| s.tier)
+            .unwrap_or(Tier::Free)
     };
 
     match cmd {
@@ -95,7 +106,8 @@ async fn handle(bot: &Bot, msg: &Message, cmd: Command, db: Db) -> Result<()> {
             bot.send_message(msg.chat.id, text).await?;
         }
         Command::Help => {
-            bot.send_message(msg.chat.id, Command::descriptions().to_string()).await?;
+            bot.send_message(msg.chat.id, Command::descriptions().to_string())
+                .await?;
         }
         Command::Rg => {
             bot.send_message(
@@ -106,25 +118,36 @@ async fn handle(bot: &Bot, msg: &Message, cmd: Command, db: Db) -> Result<()> {
         }
         Command::Today => {
             let Some(slate) = today_slate(&db)? else {
-                bot.send_message(msg.chat.id, "Today's slate isn't out yet — check back soon.").await?;
+                bot.send_message(
+                    msg.chat.id,
+                    "Today's slate isn't out yet — check back soon.",
+                )
+                .await?;
                 return Ok(());
             };
             let picks = picks_for(&slate, tier);
-            let shown: Vec<_> = if tier == Tier::Free { picks.into_iter().take(5).collect() } else { picks };
+            let shown: Vec<_> = if tier == Tier::Free {
+                picks.into_iter().take(5).collect()
+            } else {
+                picks
+            };
             for p in shown.iter().take(10) {
                 bot.send_message(msg.chat.id, &p.body).await?;
             }
             if tier == Tier::Free {
-                bot.send_message(msg.chat.id, upgrade_nudge(tier, Tier::Starter)).await?;
+                bot.send_message(msg.chat.id, upgrade_nudge(tier, Tier::Starter))
+                    .await?;
             }
         }
         Command::Picks => {
             if !tier.can_access(Tier::Starter) {
-                bot.send_message(msg.chat.id, upgrade_nudge(tier, Tier::Starter)).await?;
+                bot.send_message(msg.chat.id, upgrade_nudge(tier, Tier::Starter))
+                    .await?;
                 return Ok(());
             }
             let Some(slate) = today_slate(&db)? else {
-                bot.send_message(msg.chat.id, "Slate not ready yet.").await?;
+                bot.send_message(msg.chat.id, "Slate not ready yet.")
+                    .await?;
                 return Ok(());
             };
             for p in picks_for(&slate, tier).iter().take(20) {
@@ -133,11 +156,13 @@ async fn handle(bot: &Bot, msg: &Message, cmd: Command, db: Db) -> Result<()> {
         }
         Command::Units => {
             if !tier.can_access(Tier::Analyst) {
-                bot.send_message(msg.chat.id, upgrade_nudge(tier, Tier::Analyst)).await?;
+                bot.send_message(msg.chat.id, upgrade_nudge(tier, Tier::Analyst))
+                    .await?;
                 return Ok(());
             }
             let Some(slate) = today_slate(&db)? else {
-                bot.send_message(msg.chat.id, "Slate not ready yet.").await?;
+                bot.send_message(msg.chat.id, "Slate not ready yet.")
+                    .await?;
                 return Ok(());
             };
             let bankroll = {
@@ -151,21 +176,31 @@ async fn handle(bot: &Bot, msg: &Message, cmd: Command, db: Db) -> Result<()> {
                     (true, Some(b)) => format!(" (${})", scale_units_to_bankroll(units, b)),
                     _ => String::new(),
                 };
-                lines.push(format!("• {}: {units}u{scaled} {}", p.model.side, "★".repeat(p.confidence as usize)));
+                lines.push(format!(
+                    "• {}: {units}u{scaled} {}",
+                    p.model.side,
+                    "★".repeat(p.confidence as usize)
+                ));
             }
             bot.send_message(msg.chat.id, lines.join("\n")).await?;
         }
         Command::Bankroll(arg) => {
             if !tier.can_access(Tier::Sharp) {
-                bot.send_message(msg.chat.id, upgrade_nudge(tier, Tier::Sharp)).await?;
+                bot.send_message(msg.chat.id, upgrade_nudge(tier, Tier::Sharp))
+                    .await?;
                 return Ok(());
             }
             let Ok(amount) = arg.trim().parse::<f64>() else {
-                bot.send_message(msg.chat.id, "Usage: /bankroll 5000 — sets your bankroll so sizing scales to it.").await?;
+                bot.send_message(
+                    msg.chat.id,
+                    "Usage: /bankroll 5000 — sets your bankroll so sizing scales to it.",
+                )
+                .await?;
                 return Ok(());
             };
             if amount <= 0.0 {
-                bot.send_message(msg.chat.id, "Bankroll must be positive.").await?;
+                bot.send_message(msg.chat.id, "Bankroll must be positive.")
+                    .await?;
                 return Ok(());
             }
             {
@@ -187,11 +222,17 @@ async fn handle(bot: &Bot, msg: &Message, cmd: Command, db: Db) -> Result<()> {
             let (graded, reveal) = {
                 let db = db.lock().unwrap();
                 let rec = rolling_record(&db)?;
-                let yesterday = (Utc::now().date_naive() - Duration::days(1)).format("%Y-%m-%d").to_string();
+                let yesterday = (Utc::now().date_naive() - Duration::days(1))
+                    .format("%Y-%m-%d")
+                    .to_string();
                 (rec.graded, build_reveal_post(&db, &yesterday)?)
             };
             if graded == 0 {
-                bot.send_message(msg.chat.id, "📊 No graded picks yet — the record starts after the first settled slate.").await?;
+                bot.send_message(
+                    msg.chat.id,
+                    "📊 No graded picks yet — the record starts after the first settled slate.",
+                )
+                .await?;
                 return Ok(());
             }
             // Telegram message cap is 4096 chars — chunk the reveal.
@@ -201,18 +242,23 @@ async fn handle(bot: &Bot, msg: &Message, cmd: Command, db: Db) -> Result<()> {
         }
         Command::Why(query) => {
             if !tier.can_access(Tier::Analyst) {
-                bot.send_message(msg.chat.id, upgrade_nudge(tier, Tier::Analyst)).await?;
+                bot.send_message(msg.chat.id, upgrade_nudge(tier, Tier::Analyst))
+                    .await?;
                 return Ok(());
             }
             match find_pick(&db, tier, &query)? {
                 FindResult::One(p) => {
-                    let mut out = format!("🔍 *{}* — {}\n\nModel factors:\n", p.matchup, p.model.side);
+                    let mut out =
+                        format!("🔍 *{}* — {}\n\nModel factors:\n", p.matchup, p.model.side);
                     for f in &p.model.factors {
                         let arrow = match f.direction {
                             oddsports_shared::FactorDirection::For => "▲",
                             oddsports_shared::FactorDirection::Against => "▼",
                         };
-                        out.push_str(&format!("{arrow} {} (w{:.1}): {}\n", f.name, f.weight, f.detail));
+                        out.push_str(&format!(
+                            "{arrow} {} (w{:.1}): {}\n",
+                            f.name, f.weight, f.detail
+                        ));
                     }
                     out.push_str(&format!(
                         "\nFair line {} vs market {} → edge {} pts\n\n{}",
@@ -220,28 +266,40 @@ async fn handle(bot: &Bot, msg: &Message, cmd: Command, db: Db) -> Result<()> {
                     ));
                     bot.send_message(msg.chat.id, out).await?;
                 }
-                other => bot.send_message(msg.chat.id, other.message()).await.map(|_| ())?,
+                other => bot
+                    .send_message(msg.chat.id, other.message())
+                    .await
+                    .map(|_| ())?,
             }
         }
         Command::Line(query) => {
             if !tier.can_access(Tier::Analyst) {
-                bot.send_message(msg.chat.id, upgrade_nudge(tier, Tier::Analyst)).await?;
+                bot.send_message(msg.chat.id, upgrade_nudge(tier, Tier::Analyst))
+                    .await?;
                 return Ok(());
             }
             match find_pick(&db, tier, &query)? {
                 FindResult::One(p) => {
                     let mut out = format!("📈 *{}* — line history:\n", p.matchup);
                     for pt in &p.model.line_history {
-                        out.push_str(&format!("• {} → {}\n", &pt.at[..16.min(pt.at.len())], pt.line));
+                        out.push_str(&format!(
+                            "• {} → {}\n",
+                            &pt.at[..16.min(pt.at.len())],
+                            pt.line
+                        ));
                     }
                     bot.send_message(msg.chat.id, out).await?;
                 }
-                other => bot.send_message(msg.chat.id, other.message()).await.map(|_| ())?,
+                other => bot
+                    .send_message(msg.chat.id, other.message())
+                    .await
+                    .map(|_| ())?,
             }
         }
         Command::Raw(query) => {
             if !tier.can_access(Tier::Sharp) {
-                bot.send_message(msg.chat.id, upgrade_nudge(tier, Tier::Sharp)).await?;
+                bot.send_message(msg.chat.id, upgrade_nudge(tier, Tier::Sharp))
+                    .await?;
                 return Ok(());
             }
             match find_pick(&db, tier, &query)? {
@@ -251,40 +309,61 @@ async fn handle(bot: &Bot, msg: &Message, cmd: Command, db: Db) -> Result<()> {
                         bot.send_message(msg.chat.id, chunk).await?;
                     }
                 }
-                other => bot.send_message(msg.chat.id, other.message()).await.map(|_| ())?,
+                other => bot
+                    .send_message(msg.chat.id, other.message())
+                    .await
+                    .map(|_| ())?,
             }
         }
         Command::Link(email) => {
             let email = email.trim();
             if !email.contains('@') {
-                bot.send_message(msg.chat.id, "Usage: /link you@example.com — we'll email you a verification token.").await?;
+                bot.send_message(
+                    msg.chat.id,
+                    "Usage: /link you@example.com — we'll email you a verification token.",
+                )
+                .await?;
                 return Ok(());
             }
             {
                 let db = db.lock().unwrap();
                 beehiiv::create_link_token(&db, email)?;
             }
-            bot.send_message(msg.chat.id, "📧 Check your email for a verification token, then send: /verify <token>").await?;
+            bot.send_message(
+                msg.chat.id,
+                "📧 Check your email for a verification token, then send: /verify <token>",
+            )
+            .await?;
         }
         Command::Preview(arg) => {
             // Pre-Beehiiv preview: see exactly what each tier receives without a
             // subscription behind it. Admin-gated once TELEGRAM_ADMIN_IDS is set.
             if !is_admin(user_id) {
-                bot.send_message(msg.chat.id, "/preview is admin-only.").await?;
+                bot.send_message(msg.chat.id, "/preview is admin-only.")
+                    .await?;
                 return Ok(());
             }
             let arg = arg.trim();
             if arg.is_empty() {
-                bot.send_message(msg.chat.id, "Usage: /preview free|starter|analyst|sharp").await?;
+                bot.send_message(msg.chat.id, "Usage: /preview free|starter|analyst|sharp")
+                    .await?;
                 return Ok(());
             }
             let want = Tier::from_beehiiv_name(arg);
             if want == Tier::Free && !arg.eq_ignore_ascii_case("free") {
-                bot.send_message(msg.chat.id, format!("Unknown tier '{arg}'. Use free, starter, analyst, or sharp.")).await?;
+                bot.send_message(
+                    msg.chat.id,
+                    format!("Unknown tier '{arg}'. Use free, starter, analyst, or sharp."),
+                )
+                .await?;
                 return Ok(());
             }
             let Some(slate) = today_slate(&db)? else {
-                bot.send_message(msg.chat.id, "Today's slate isn't out yet — run the pipeline first.").await?;
+                bot.send_message(
+                    msg.chat.id,
+                    "Today's slate isn't out yet — run the pipeline first.",
+                )
+                .await?;
                 return Ok(());
             };
 
@@ -301,7 +380,9 @@ async fn handle(bot: &Bot, msg: &Message, cmd: Command, db: Db) -> Result<()> {
             // The Record reveal leads every send, all tiers (PRD P0 #11).
             let reveal = {
                 let db = db.lock().unwrap();
-                let yesterday = (Utc::now().date_naive() - Duration::days(1)).format("%Y-%m-%d").to_string();
+                let yesterday = (Utc::now().date_naive() - Duration::days(1))
+                    .format("%Y-%m-%d")
+                    .to_string();
                 build_reveal_post(&db, &yesterday)?
             };
             for chunk in chunk_str(&reveal, 4000) {
@@ -309,21 +390,31 @@ async fn handle(bot: &Bot, msg: &Message, cmd: Command, db: Db) -> Result<()> {
             }
 
             let mut picks = picks_for(&slate, want);
-            picks.sort_by(|a, b| b.confidence.cmp(&a.confidence).then(a.matchup.cmp(&b.matchup)));
-            let shown: Vec<_> = if want == Tier::Free { picks.into_iter().take(5).collect() } else { picks };
+            picks.sort_by(|a, b| {
+                b.confidence
+                    .cmp(&a.confidence)
+                    .then(a.matchup.cmp(&b.matchup))
+            });
+            let shown: Vec<_> = if want == Tier::Free {
+                picks.into_iter().take(5).collect()
+            } else {
+                picks
+            };
             for p in &shown {
                 for chunk in chunk_str(&p.body, 4000) {
                     bot.send_message(msg.chat.id, chunk).await?;
                 }
             }
             if let Some(next) = want.next() {
-                bot.send_message(msg.chat.id, upgrade_nudge(want, next)).await?;
+                bot.send_message(msg.chat.id, upgrade_nudge(want, next))
+                    .await?;
             }
         }
         Command::Verify(token) => {
             let token = token.trim().to_string();
             if token.is_empty() {
-                bot.send_message(msg.chat.id, "Usage: /verify <token>").await?;
+                bot.send_message(msg.chat.id, "Usage: /verify <token>")
+                    .await?;
                 return Ok(());
             }
             // Hold the lock only around DB work inside verify (it awaits Beehiiv).
@@ -335,10 +426,15 @@ async fn handle(bot: &Bot, msg: &Message, cmd: Command, db: Db) -> Result<()> {
             };
             match verified {
                 Some(t) => {
-                    bot.send_message(msg.chat.id, format!("✅ Linked! Your tier: *{}*.", t.name())).await?;
+                    bot.send_message(
+                        msg.chat.id,
+                        format!("✅ Linked! Your tier: *{}*.", t.name()),
+                    )
+                    .await?;
                 }
                 None => {
-                    bot.send_message(msg.chat.id, "Invalid or expired token. Run /link again.").await?;
+                    bot.send_message(msg.chat.id, "Invalid or expired token. Run /link again.")
+                        .await?;
                 }
             }
         }
@@ -355,7 +451,9 @@ fn is_admin(user_id: i64) -> bool {
             .filter_map(|s| s.trim().parse::<i64>().ok())
             .any(|id| id == user_id),
         Err(_) => {
-            tracing::warn!("TELEGRAM_ADMIN_IDS unset — admin commands open to everyone (pre-launch mode)");
+            tracing::warn!(
+                "TELEGRAM_ADMIN_IDS unset — admin commands open to everyone (pre-launch mode)"
+            );
             true
         }
     }
@@ -403,7 +501,9 @@ impl FindResult {
         match self {
             FindResult::One(_) => unreachable!("handled by caller"),
             FindResult::NoSlate => "Today's slate isn't out yet.".into(),
-            FindResult::NoMatch => "No pick matches that — try part of a team name, e.g. /why chiefs".into(),
+            FindResult::NoMatch => {
+                "No pick matches that — try part of a team name, e.g. /why chiefs".into()
+            }
             FindResult::Ambiguous(names) => {
                 format!("Multiple matches — be more specific:\n{}", names.join("\n"))
             }
@@ -417,7 +517,9 @@ fn find_pick(db: &Db, tier: Tier, query: &str) -> Result<FindResult> {
     if query.is_empty() {
         return Ok(FindResult::NoMatch);
     }
-    let Some(slate) = today_slate(db)? else { return Ok(FindResult::NoSlate) };
+    let Some(slate) = today_slate(db)? else {
+        return Ok(FindResult::NoSlate);
+    };
     let matches: Vec<PickBlock> = picks_for(&slate, tier)
         .into_iter()
         .filter(|p| p.matchup.to_lowercase().contains(&query))

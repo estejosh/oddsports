@@ -171,9 +171,15 @@ pub async fn fetch_ai_factors(
     if docs.is_empty() || !cfg.configured() {
         return Ok((Validated::default(), 0, 0));
     }
-    let mut user = format!("Game: {} (away) @ {} (home), {:?}, starts {}\n\n", game.away, game.home, game.sport, game.starts_at);
+    let mut user = format!(
+        "Game: {} (away) @ {} (home), {:?}, starts {}\n\n",
+        game.away, game.home, game.sport, game.starts_at
+    );
     for d in docs {
-        user.push_str(&format!("SOURCE url={} as_of={}\n{}\n\n", d.url, d.as_of, d.text));
+        user.push_str(&format!(
+            "SOURCE url={} as_of={}\n{}\n\n",
+            d.url, d.as_of, d.text
+        ));
     }
     let (reply, tin, tout) = chat_once(client, cfg, model, SYSTEM, &user, 700).await?;
     Ok((parse_and_validate(&reply, docs, Utc::now()), tin, tout))
@@ -204,7 +210,15 @@ mod tests {
 
     #[test]
     fn valid_factor_is_kept() {
-        let v = parse_and_validate(&one("https://example.org/injury-report", "2026-10-02T09:00:00Z", "against"), &docs(), now());
+        let v = parse_and_validate(
+            &one(
+                "https://example.org/injury-report",
+                "2026-10-02T09:00:00Z",
+                "against",
+            ),
+            &docs(),
+            now(),
+        );
         assert_eq!(v.kept.len(), 1, "{:?}", v.rejected);
         let f = &v.kept[0];
         assert!(f.is_sourced());
@@ -228,34 +242,66 @@ mod tests {
 
     #[test]
     fn invented_source_not_in_supplied_docs_is_dropped() {
-        let v = parse_and_validate(&one("https://made-up.example/news", "2026-10-02T09:00:00Z", "for"), &docs(), now());
+        let v = parse_and_validate(
+            &one(
+                "https://made-up.example/news",
+                "2026-10-02T09:00:00Z",
+                "for",
+            ),
+            &docs(),
+            now(),
+        );
         assert!(v.kept.is_empty());
         assert!(v.rejected[0].contains("not one of the supplied"));
     }
 
     #[test]
     fn factor_without_timestamp_is_dropped() {
-        let v = parse_and_validate(&one("https://example.org/injury-report", "", "for"), &docs(), now());
+        let v = parse_and_validate(
+            &one("https://example.org/injury-report", "", "for"),
+            &docs(),
+            now(),
+        );
         assert!(v.kept.is_empty());
         assert!(v.rejected[0].contains("as_of"));
     }
 
     #[test]
     fn unparseable_timestamp_is_dropped() {
-        let v = parse_and_validate(&one("https://example.org/injury-report", "yesterday", "for"), &docs(), now());
+        let v = parse_and_validate(
+            &one("https://example.org/injury-report", "yesterday", "for"),
+            &docs(),
+            now(),
+        );
         assert!(v.kept.is_empty());
     }
 
     #[test]
     fn future_timestamp_is_dropped() {
-        let v = parse_and_validate(&one("https://example.org/injury-report", "2026-10-03T09:00:00Z", "for"), &docs(), now());
+        let v = parse_and_validate(
+            &one(
+                "https://example.org/injury-report",
+                "2026-10-03T09:00:00Z",
+                "for",
+            ),
+            &docs(),
+            now(),
+        );
         assert!(v.kept.is_empty());
         assert!(v.rejected[0].contains("future"));
     }
 
     #[test]
     fn bad_direction_is_dropped() {
-        let v = parse_and_validate(&one("https://example.org/injury-report", "2026-10-02T09:00:00Z", "sideways"), &docs(), now());
+        let v = parse_and_validate(
+            &one(
+                "https://example.org/injury-report",
+                "2026-10-02T09:00:00Z",
+                "sideways",
+            ),
+            &docs(),
+            now(),
+        );
         assert!(v.kept.is_empty());
     }
 
@@ -279,21 +325,37 @@ mod tests {
 
     #[test]
     fn fenced_and_chatty_replies_are_tolerated() {
-        let r = format!("Sure!\n```json\n{}\n```", one("https://example.org/injury-report", "2026-10-02T09:00:00Z", "for"));
+        let r = format!(
+            "Sure!\n```json\n{}\n```",
+            one(
+                "https://example.org/injury-report",
+                "2026-10-02T09:00:00Z",
+                "for"
+            )
+        );
         assert_eq!(parse_and_validate(&r, &docs(), now()).kept.len(), 1);
     }
 
     #[test]
     fn garbage_reply_yields_nothing() {
-        assert!(parse_and_validate("I cannot help with that", &docs(), now()).kept.is_empty());
-        assert!(parse_and_validate("[not json", &docs(), now()).kept.is_empty());
+        assert!(
+            parse_and_validate("I cannot help with that", &docs(), now())
+                .kept
+                .is_empty()
+        );
+        assert!(parse_and_validate("[not json", &docs(), now())
+            .kept
+            .is_empty());
         assert!(parse_and_validate("[]", &docs(), now()).kept.is_empty());
     }
 
     #[test]
     fn weight_is_clamped_and_nan_rejected() {
         let heavy = r#"[{"name":"a","direction":"for","weight":7,"detail":"ok","source":"https://example.org/injury-report","as_of":"2026-10-02T09:00:00Z"}]"#;
-        assert_eq!(parse_and_validate(heavy, &docs(), now()).kept[0].weight, 1.0);
+        assert_eq!(
+            parse_and_validate(heavy, &docs(), now()).kept[0].weight,
+            1.0
+        );
         let neg = r#"[{"name":"a","direction":"for","weight":-3,"detail":"ok","source":"https://example.org/injury-report","as_of":"2026-10-02T09:00:00Z"}]"#;
         assert_eq!(parse_and_validate(neg, &docs(), now()).kept[0].weight, 0.0);
     }

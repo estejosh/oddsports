@@ -25,7 +25,13 @@ fn injuries_url(sport: Sport) -> Option<String> {
 
 fn slug(name: &str) -> String {
     name.chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
         .collect()
 }
 
@@ -41,10 +47,11 @@ pub fn build_docs(report: &Value, game: &Game, url: &str, now: DateTime<Utc>) ->
 
     let mut docs = Vec::new();
     for team in [&game.home, &game.away] {
-        let Some(entry) = report["injuries"]
-            .as_array()
-            .and_then(|a| a.iter().find(|t| t["displayName"].as_str().map(str::to_lowercase) == Some(team.to_lowercase())))
-        else {
+        let Some(entry) = report["injuries"].as_array().and_then(|a| {
+            a.iter().find(|t| {
+                t["displayName"].as_str().map(str::to_lowercase) == Some(team.to_lowercase())
+            })
+        }) else {
             continue;
         };
         let players: Vec<String> = entry["injuries"]
@@ -64,7 +71,10 @@ pub fn build_docs(report: &Value, game: &Game, url: &str, now: DateTime<Utc>) ->
         if players.is_empty() {
             continue;
         }
-        let mut text = format!("{team} injury report as published by ESPN. {}", players.join(" | "));
+        let mut text = format!(
+            "{team} injury report as published by ESPN. {}",
+            players.join(" | ")
+        );
         if text.len() > MAX_DOC_CHARS {
             let mut end = MAX_DOC_CHARS;
             while !text.is_char_boundary(end) {
@@ -72,7 +82,11 @@ pub fn build_docs(report: &Value, game: &Game, url: &str, now: DateTime<Utc>) ->
             }
             text.truncate(end);
         }
-        docs.push(SourceDoc { url: format!("{url}#{}", slug(team)), as_of: as_of.clone(), text });
+        docs.push(SourceDoc {
+            url: format!("{url}#{}", slug(team)),
+            as_of: as_of.clone(),
+            text,
+        });
     }
     docs
 }
@@ -91,7 +105,9 @@ pub async fn refresh(client: &reqwest::Client, games: &[Game]) {
     let now = Utc::now();
     let mut written = 0;
     for g in games {
-        let Some(url) = injuries_url(g.sport) else { continue };
+        let Some(url) = injuries_url(g.sport) else {
+            continue;
+        };
         if g.id.is_empty() || g.id.contains(['/', '\\']) || g.id.contains("..") {
             continue;
         }
@@ -145,7 +161,9 @@ mod tests {
     }
 
     fn now() -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339("2026-10-15T12:00:00Z").unwrap().with_timezone(&Utc)
+        DateTime::parse_from_rfc3339("2026-10-15T12:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc)
     }
 
     fn report() -> Value {
@@ -177,7 +195,10 @@ mod tests {
         let docs = build_docs(&r, &game(), "u", now());
         assert_eq!(docs[0].as_of, now().to_rfc3339());
         r["timestamp"] = json!(null);
-        assert_eq!(build_docs(&r, &game(), "u", now())[0].as_of, now().to_rfc3339());
+        assert_eq!(
+            build_docs(&r, &game(), "u", now())[0].as_of,
+            now().to_rfc3339()
+        );
     }
 
     #[test]
@@ -191,6 +212,11 @@ mod tests {
         let v = crate::ai_factors::parse_and_validate(&good, &docs, now());
         assert_eq!(v.kept.len(), 1, "{:?}", v.rejected);
         let bad = good.replace(&docs[0].url, "https://made-up.test/x");
-        assert_eq!(crate::ai_factors::parse_and_validate(&bad, &docs, now()).kept.len(), 0);
+        assert_eq!(
+            crate::ai_factors::parse_and_validate(&bad, &docs, now())
+                .kept
+                .len(),
+            0
+        );
     }
 }

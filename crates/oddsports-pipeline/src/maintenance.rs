@@ -99,7 +99,11 @@ mod tests {
         let slate = format!(
             r#"{{"date":"2026-01-01","generation":{{"input_tokens":0,"output_tokens":0,"cost_usd":0.0}},"picks":[{{"game_id":"g","sport":"nba","matchup":"A @ B","min_tier":"Free","body":"{OLD}","confidence":3,"risk_warning":"","model":{{"game_id":"g","market":"spread","side":"B -3","pick_team":"home","picked_line":-3.0,"fair_line":-4.0,"edge_pct":1.0,"confidence":3,"suggested_units":1.0,"factors":[],"line_history":[]}}}}]}}"#
         );
-        db.execute("INSERT INTO slates VALUES ('2026-01-01', ?1)", params![slate]).unwrap();
+        db.execute(
+            "INSERT INTO slates VALUES ('2026-01-01', ?1)",
+            params![slate],
+        )
+        .unwrap();
         db.execute(
             "INSERT INTO graded_picks VALUES ('2026-01-01','g','B -3','win',0.91, ?1)",
             params![OLD.replace("\\n", "\n")],
@@ -113,7 +117,9 @@ mod tests {
         let mut db = setup();
         let r = scrub_stored_promo(&mut db, true).unwrap();
         assert_eq!((r.slates_changed, r.graded_changed), (1, 1));
-        let body: String = db.query_row("SELECT reveal_body FROM graded_picks", [], |r| r.get(0)).unwrap();
+        let body: String = db
+            .query_row("SELECT reveal_body FROM graded_picks", [], |r| r.get(0))
+            .unwrap();
         assert!(body.contains("Bet at"));
     }
 
@@ -121,16 +127,26 @@ mod tests {
     fn scrub_cleans_text_keeps_results_and_is_idempotent() {
         let mut db = setup();
         let r = scrub_stored_promo(&mut db, false).unwrap();
-        assert_eq!((r.slates_changed, r.bodies_changed, r.graded_changed), (1, 1, 1));
+        assert_eq!(
+            (r.slates_changed, r.bodies_changed, r.graded_changed),
+            (1, 1, 1)
+        );
         let (body, result, units): (String, String, f64) = db
-            .query_row("SELECT reveal_body, result, units_delta FROM graded_picks", [], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-            })
+            .query_row(
+                "SELECT reveal_body, result, units_delta FROM graded_picks",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
             .unwrap();
         assert!(!body.contains("Bet at") && !body.to_lowercase().contains("affiliated"));
         assert_eq!((result.as_str(), units), ("win", 0.91));
-        let json: String = db.query_row("SELECT json FROM slates", [], |r| r.get(0)).unwrap();
+        let json: String = db
+            .query_row("SELECT json FROM slates", [], |r| r.get(0))
+            .unwrap();
         assert!(!json.contains("ref.example"));
-        assert_eq!(scrub_stored_promo(&mut db, false).unwrap(), ScrubReport::default());
+        assert_eq!(
+            scrub_stored_promo(&mut db, false).unwrap(),
+            ScrubReport::default()
+        );
     }
 }

@@ -31,7 +31,11 @@ pub fn apply(base: &OddsScore, factors: &[Factor]) -> RealOddsScore {
     let raw: f64 = sourced
         .iter()
         .map(|f| {
-            let w = if f.weight.is_finite() { f.weight.clamp(0.0, 1.0) } else { 0.0 };
+            let w = if f.weight.is_finite() {
+                f.weight.clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
             match f.direction {
                 FactorDirection::For => w,
                 FactorDirection::Against => -w,
@@ -43,7 +47,11 @@ pub fn apply(base: &OddsScore, factors: &[Factor]) -> RealOddsScore {
 
     let new_home = (base.home_prob + adj_pp / 100.0).clamp(0.01, 0.99);
     let old_rest = 1.0 - base.home_prob;
-    let scale = if old_rest > 0.0 { (1.0 - new_home) / old_rest } else { 1.0 };
+    let scale = if old_rest > 0.0 {
+        (1.0 - new_home) / old_rest
+    } else {
+        1.0
+    };
 
     RealOddsScore {
         home_prob: new_home,
@@ -58,7 +66,10 @@ pub fn apply(base: &OddsScore, factors: &[Factor]) -> RealOddsScore {
 impl RealOddsScore {
     pub fn fair_american(&self) -> Option<(i32, i32)> {
         use crate::aggregate::prob_to_american;
-        Some((prob_to_american(self.home_prob)?, prob_to_american(self.away_prob)?))
+        Some((
+            prob_to_american(self.home_prob)?,
+            prob_to_american(self.away_prob)?,
+        ))
     }
 }
 
@@ -88,8 +99,16 @@ mod tests {
             direction: dir,
             weight,
             detail: "d".into(),
-            source: if sourced { "https://example.org/report".into() } else { String::new() },
-            as_of: if sourced { "2026-10-01T12:00:00Z".into() } else { String::new() },
+            source: if sourced {
+                "https://example.org/report".into()
+            } else {
+                String::new()
+            },
+            as_of: if sourced {
+                "2026-10-01T12:00:00Z".into()
+            } else {
+                String::new()
+            },
         }
     }
 
@@ -124,7 +143,9 @@ mod tests {
 
     #[test]
     fn adjustment_is_capped() {
-        let many: Vec<_> = (0..50).map(|_| factor(FactorDirection::For, 1.0, true)).collect();
+        let many: Vec<_> = (0..50)
+            .map(|_| factor(FactorDirection::For, 1.0, true))
+            .collect();
         let r = apply(&base(), &many);
         assert!((r.adjustment_pp - MAX_ADJ_PP).abs() < 1e-9);
     }
@@ -133,10 +154,16 @@ mod tests {
     fn hostile_weights_are_neutralised() {
         let r = apply(
             &base(),
-            &[factor(FactorDirection::For, f64::NAN, true), factor(FactorDirection::For, 1e9, true)],
+            &[
+                factor(FactorDirection::For, f64::NAN, true),
+                factor(FactorDirection::For, 1e9, true),
+            ],
         );
         assert!(r.home_prob.is_finite());
-        assert!(r.adjustment_pp <= 0.5 + 1e-9, "weight clamps to 1.0 => 0.5pp");
+        assert!(
+            r.adjustment_pp <= 0.5 + 1e-9,
+            "weight clamps to 1.0 => 0.5pp"
+        );
     }
 
     #[test]

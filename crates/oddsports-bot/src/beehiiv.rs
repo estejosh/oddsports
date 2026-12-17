@@ -12,7 +12,10 @@ use rusqlite::{params, Connection, OptionalExtension};
 use std::env;
 
 pub async fn fetch_beehiiv_tier(email: &str) -> Result<Option<(String, Tier)>> {
-    let (Ok(key), Ok(pub_id)) = (env::var("BEEHIIV_API_KEY"), env::var("BEEHIIV_PUBLICATION_ID")) else {
+    let (Ok(key), Ok(pub_id)) = (
+        env::var("BEEHIIV_API_KEY"),
+        env::var("BEEHIIV_PUBLICATION_ID"),
+    ) else {
         tracing::warn!("beehiiv not configured");
         return Ok(None);
     };
@@ -38,7 +41,9 @@ pub async fn fetch_beehiiv_tier(email: &str) -> Result<Option<(String, Tier)>> {
 pub fn create_link_token(db: &Connection, email: &str) -> Result<String> {
     let token: String = {
         let mut rng = rand::thread_rng();
-        (0..32).map(|_| format!("{:x}", rng.gen_range(0..16u8))).collect()
+        (0..32)
+            .map(|_| format!("{:x}", rng.gen_range(0..16u8)))
+            .collect()
     };
     let expires = (Utc::now() + Duration::minutes(15)).to_rfc3339();
     db.execute(
@@ -64,7 +69,9 @@ pub async fn verify_link_token(
         )
         .optional()?;
 
-    let Some((email, expires_at)) = row else { return Ok(None) };
+    let Some((email, expires_at)) = row else {
+        return Ok(None);
+    };
     if chrono::DateTime::parse_from_rfc3339(&expires_at)? < Utc::now() {
         return Ok(None);
     }

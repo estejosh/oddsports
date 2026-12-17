@@ -21,7 +21,11 @@ pub fn american_to_prob(odds: i32) -> Option<f64> {
         return None; // 0 and anything inside (-100, 100) is not a real American price
     }
     let o = odds as f64;
-    Some(if odds < 0 { -o / (-o + 100.0) } else { 100.0 / (o + 100.0) })
+    Some(if odds < 0 {
+        -o / (-o + 100.0)
+    } else {
+        100.0 / (o + 100.0)
+    })
 }
 
 /// Probability -> American odds, rounded to the nearest integer. `None` outside (0, 1).
@@ -29,7 +33,11 @@ pub fn prob_to_american(p: f64) -> Option<i32> {
     if !(p > 0.0 && p < 1.0) {
         return None;
     }
-    let v = if p >= 0.5 { -(p / (1.0 - p)) * 100.0 } else { ((1.0 - p) / p) * 100.0 };
+    let v = if p >= 0.5 {
+        -(p / (1.0 - p)) * 100.0
+    } else {
+        ((1.0 - p) / p) * 100.0
+    };
     Some(v.round() as i32)
 }
 
@@ -81,10 +89,14 @@ pub fn moneyline_consensus(game: &Game) -> Option<Consensus> {
     // book -> (outcome name, implied prob)
     let mut by_book: BTreeMap<&str, Vec<(String, f64)>> = BTreeMap::new();
     for l in &game.moneyline_lines {
-        let (Some(name), Some(p)) = (l.outcome.as_deref(), american_to_prob(l.american_odds)) else {
+        let (Some(name), Some(p)) = (l.outcome.as_deref(), american_to_prob(l.american_odds))
+        else {
             continue;
         };
-        by_book.entry(l.book.as_str()).or_default().push((name.to_lowercase(), p));
+        by_book
+            .entry(l.book.as_str())
+            .or_default()
+            .push((name.to_lowercase(), p));
     }
 
     let home_key = game.home.to_lowercase();
@@ -145,8 +157,14 @@ pub fn moneyline_consensus(game: &Game) -> Option<Consensus> {
         None
     };
     let home_series: Vec<f64> = views.iter().map(|v| v.home_nv).collect();
-    let best_home = views.iter().map(|v| v.home_raw).fold(f64::INFINITY, f64::min);
-    let best_away = views.iter().map(|v| v.away_raw).fold(f64::INFINITY, f64::min);
+    let best_home = views
+        .iter()
+        .map(|v| v.home_raw)
+        .fold(f64::INFINITY, f64::min);
+    let best_away = views
+        .iter()
+        .map(|v| v.away_raw)
+        .fold(f64::INFINITY, f64::min);
 
     Some(Consensus {
         home,
@@ -241,7 +259,10 @@ mod tests {
 
     #[test]
     fn no_vig_probabilities_sum_to_one() {
-        let nv = normalize(&[american_to_prob(-150).unwrap(), american_to_prob(130).unwrap()]);
+        let nv = normalize(&[
+            american_to_prob(-150).unwrap(),
+            american_to_prob(130).unwrap(),
+        ]);
         assert!(close(nv.iter().sum::<f64>(), 1.0));
         assert!(nv[0] > nv[1]);
     }
@@ -311,7 +332,10 @@ mod tests {
 
     #[test]
     fn std_dev_basic() {
-        assert!(close(std_dev(&[2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0]), 2.0));
+        assert!(close(
+            std_dev(&[2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0]),
+            2.0
+        ));
         assert_eq!(std_dev(&[]), 0.0);
     }
 }

@@ -46,7 +46,9 @@ pub async fn fetch_public_scores(
 ) -> Result<PublicScores> {
     let mut out = PublicScores::new();
     for sport in sports {
-        let Some(path) = espn_path(*sport) else { continue };
+        let Some(path) = espn_path(*sport) else {
+            continue;
+        };
         for date in dates {
             let compact: String = date.chars().filter(|c| c.is_ascii_digit()).collect();
             let url = format!(
@@ -63,12 +65,17 @@ pub async fn fetch_public_scores(
                     continue;
                 }
             };
-            let Ok(body) = res.json::<serde_json::Value>().await else { continue };
+            let Ok(body) = res.json::<serde_json::Value>().await else {
+                continue;
+            };
             for ev in body["events"].as_array().unwrap_or(&vec![]) {
                 let Some(comp) = ev["competitions"].as_array().and_then(|c| c.first()) else {
                     continue;
                 };
-                if !comp["status"]["type"]["completed"].as_bool().unwrap_or(false) {
+                if !comp["status"]["type"]["completed"]
+                    .as_bool()
+                    .unwrap_or(false)
+                {
                     continue;
                 }
                 let mut home: Option<(String, i32)> = None;
@@ -80,7 +87,9 @@ pub async fn fetch_public_scores(
                         serde_json::Value::String(s) => s.parse::<i32>().ok(),
                         v => v.as_i64().map(|n| n as i32),
                     };
-                    let (Some(score), false) = (score, name.is_empty()) else { continue };
+                    let (Some(score), false) = (score, name.is_empty()) else {
+                        continue;
+                    };
                     match c["homeAway"].as_str() {
                         Some("home") => home = Some((name.to_string(), score)),
                         Some("away") => away = Some((name.to_string(), score)),
@@ -108,10 +117,17 @@ pub async fn fetch_public_scores(
 /// (oracle v1 carries event start times, which disambiguates).
 pub fn lookup(scores: &PublicScores, matchup: &str) -> Option<(i32, i32)> {
     let (away, home) = matchup.split_once(" @ ")?;
-    match scores.get(&(home.to_lowercase(), away.to_lowercase()))?.as_slice() {
+    match scores
+        .get(&(home.to_lowercase(), away.to_lowercase()))?
+        .as_slice()
+    {
         [only] => Some(*only),
         several => {
-            tracing::warn!(matchup, candidates = several.len(), "ambiguous public score — skipping");
+            tracing::warn!(
+                matchup,
+                candidates = several.len(),
+                "ambiguous public score — skipping"
+            );
             None
         }
     }

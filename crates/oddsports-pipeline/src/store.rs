@@ -81,7 +81,11 @@ pub fn slate_dates_before(db: &Connection, before: &str) -> Result<Vec<String>> 
 
 pub fn load_slate(db: &Connection, date: &str) -> Result<Option<DailySlate>> {
     let json: Option<String> = db
-        .query_row("SELECT json FROM slates WHERE date = ?1", params![date], |r| r.get(0))
+        .query_row(
+            "SELECT json FROM slates WHERE date = ?1",
+            params![date],
+            |r| r.get(0),
+        )
         .optional()?;
     Ok(match json {
         Some(j) => {
@@ -97,7 +101,10 @@ pub fn load_slate(db: &Connection, date: &str) -> Result<Option<DailySlate>> {
     })
 }
 
-pub fn get_subscriber_by_telegram(db: &Connection, telegram_user_id: i64) -> Result<Option<Subscriber>> {
+pub fn get_subscriber_by_telegram(
+    db: &Connection,
+    telegram_user_id: i64,
+) -> Result<Option<Subscriber>> {
     db.query_row(
         "SELECT beehiiv_id, email, tier, telegram_user_id, bankroll_usd, linked_at
          FROM subscribers WHERE telegram_user_id = ?1",
@@ -180,10 +187,18 @@ pub fn line_history(db: &Connection, game_id: &str) -> Result<Vec<oddsports_shar
     let mut i = 0;
     while i < rows.len() {
         let at = rows[i].0.clone();
-        let batch: Vec<f64> = rows[i..].iter().take_while(|(t, _)| *t == at).map(|(_, l)| *l).collect();
+        let batch: Vec<f64> = rows[i..]
+            .iter()
+            .take_while(|(t, _)| *t == at)
+            .map(|(_, l)| *l)
+            .collect();
         i += batch.len();
         let mid = batch.len() / 2;
-        let median = if batch.len() % 2 == 1 { batch[mid] } else { (batch[mid - 1] + batch[mid]) / 2.0 };
+        let median = if batch.len() % 2 == 1 {
+            batch[mid]
+        } else {
+            (batch[mid - 1] + batch[mid]) / 2.0
+        };
         history.push(oddsports_shared::LinePoint { at, line: median });
     }
     Ok(history)
@@ -201,7 +216,9 @@ pub fn closing_spread(db: &Connection, game_id: &str) -> Result<Option<f64>> {
         )
         .optional()?
         .flatten();
-    let Some(taken_at) = latest else { return Ok(None) };
+    let Some(taken_at) = latest else {
+        return Ok(None);
+    };
 
     let mut stmt = db.prepare(
         "SELECT home_line FROM line_snapshots
@@ -214,7 +231,11 @@ pub fn closing_spread(db: &Connection, game_id: &str) -> Result<Option<f64>> {
         return Ok(None);
     }
     let mid = lines.len() / 2;
-    Ok(Some(if lines.len() % 2 == 1 { lines[mid] } else { (lines[mid - 1] + lines[mid]) / 2.0 }))
+    Ok(Some(if lines.len() % 2 == 1 {
+        lines[mid]
+    } else {
+        (lines[mid - 1] + lines[mid]) / 2.0
+    }))
 }
 
 pub fn set_bankroll(db: &Connection, telegram_user_id: i64, bankroll_usd: f64) -> Result<()> {

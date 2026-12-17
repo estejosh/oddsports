@@ -57,14 +57,17 @@ fn urlencode(s: &str) -> String {
 
 impl Vendors {
     pub fn from_json(json: &str) -> Result<Self, String> {
-        let mut list: Vec<Vendor> = serde_json::from_str(json).map_err(|e| format!("invalid vendors JSON: {e}"))?;
+        let mut list: Vec<Vendor> =
+            serde_json::from_str(json).map_err(|e| format!("invalid vendors JSON: {e}"))?;
         if list.len() > MAX_VENDORS {
             return Err(format!("too many vendors (max {MAX_VENDORS})"));
         }
         let mut ids = BTreeSet::new();
         for v in &list {
             let id_ok = !v.id.is_empty()
-                && v.id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-');
+                && v.id
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-');
             if !id_ok {
                 return Err(format!("vendor id {:?} must be lowercase [a-z0-9_-]", v.id));
             }
@@ -72,11 +75,17 @@ impl Vendors {
                 return Err(format!("duplicate vendor id {:?}", v.id));
             }
             let name = v.name.trim();
-            if name.is_empty() || name.chars().count() > 60 || name.contains(['[', ']', '(', ')', '\n']) {
+            if name.is_empty()
+                || name.chars().count() > 60
+                || name.contains(['[', ']', '(', ')', '\n'])
+            {
                 return Err(format!("vendor {:?} has an invalid name", v.id));
             }
             if !v.url.starts_with("https://") || v.url.contains(char::is_whitespace) {
-                return Err(format!("vendor {:?} url must be https with no whitespace", v.id));
+                return Err(format!(
+                    "vendor {:?} url must be https with no whitespace",
+                    v.id
+                ));
             }
         }
         // Equal prominence: deterministic alphabetical order, never file order.
@@ -85,7 +94,8 @@ impl Vendors {
     }
 
     pub fn from_file(path: &std::path::Path) -> Result<Self, String> {
-        let s = std::fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+        let s = std::fs::read_to_string(path)
+            .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
         Self::from_json(&s)
     }
 
@@ -122,11 +132,19 @@ impl Vendors {
 
     /// The vendor block appended (by code) to a pick. Empty string when no vendors.
     pub fn block(&self, surface: &str, tier: &str, game_id: &str) -> String {
-        let Some(disclosure) = self.disclosure() else { return String::new() };
+        let Some(disclosure) = self.disclosure() else {
+            return String::new();
+        };
         let links: Vec<String> = self
             .list
             .iter()
-            .map(|v| format!("[{}]({})", v.name.trim(), Self::tracked_url(v, surface, tier, game_id)))
+            .map(|v| {
+                format!(
+                    "[{}]({})",
+                    v.name.trim(),
+                    Self::tracked_url(v, surface, tier, game_id)
+                )
+            })
             .collect();
         // Disclosure goes ABOVE the links so it is read before the click.
         format!("\n\n{}\nSportsbooks: {}", disclosure, links.join(" · "))
@@ -163,22 +181,30 @@ mod tests {
 
     #[test]
     fn commission_notice_comes_from_the_flag() {
-        let b = Vendors::from_json(THREE).unwrap().block("email", "Free", "g1");
+        let b = Vendors::from_json(THREE)
+            .unwrap()
+            .block("email", "Free", "g1");
         assert!(b.contains("may earn a commission if you sign up"));
-        assert!(!b.contains("affect our forecasts") && b.contains("does not track your clicks directly"));
+        assert!(
+            !b.contains("affect our forecasts")
+                && b.contains("does not track your clicks directly")
+        );
         assert!(!b.to_lowercase().contains("affiliated"));
         assert!(b.contains("no endorsement"));
     }
 
     #[test]
     fn disclosure_is_read_before_the_links() {
-        let b = Vendors::from_json(THREE).unwrap().block("email", "Free", "g1");
+        let b = Vendors::from_json(THREE)
+            .unwrap()
+            .block("email", "Free", "g1");
         assert!(b.find("may earn a commission").unwrap() < b.find("Sportsbooks:").unwrap());
     }
 
     #[test]
     fn no_commission_flag_means_no_commission_notice() {
-        let v = Vendors::from_json(r#"[{"id":"a","name":"A Book","url":"https://a.example/x"}]"#).unwrap();
+        let v = Vendors::from_json(r#"[{"id":"a","name":"A Book","url":"https://a.example/x"}]"#)
+            .unwrap();
         let d = v.disclosure().unwrap();
         assert!(!d.contains("commission"));
         assert!(d.contains("no endorsement"));
@@ -204,11 +230,19 @@ mod tests {
     fn rejects_non_https_duplicates_bad_names_and_bad_ids() {
         let bad = |j: &str| Vendors::from_json(j).is_err();
         assert!(bad(r#"[{"id":"a","name":"A","url":"http://a.example"}]"#));
-        assert!(bad(r#"[{"id":"a","name":"A","url":"https://a.example"},{"id":"a","name":"B","url":"https://b.example"}]"#));
-        assert!(bad(r#"[{"id":"a","name":"A](https://evil)","url":"https://a.example"}]"#));
-        assert!(bad(r#"[{"id":"A B","name":"A","url":"https://a.example"}]"#));
+        assert!(bad(
+            r#"[{"id":"a","name":"A","url":"https://a.example"},{"id":"a","name":"B","url":"https://b.example"}]"#
+        ));
+        assert!(bad(
+            r#"[{"id":"a","name":"A](https://evil)","url":"https://a.example"}]"#
+        ));
+        assert!(bad(
+            r#"[{"id":"A B","name":"A","url":"https://a.example"}]"#
+        ));
         assert!(bad(r#"[{"id":"a","name":"","url":"https://a.example"}]"#));
-        assert!(bad(r#"[{"id":"a","name":"A","url":"https://a.example/ x"}]"#));
+        assert!(bad(
+            r#"[{"id":"a","name":"A","url":"https://a.example/ x"}]"#
+        ));
         assert!(bad("not json"));
     }
 

@@ -11,7 +11,9 @@
 
 use crate::real_odds_score::RealOddsScore;
 use anyhow::{bail, Result};
-use oddsports_shared::{assert_compliant, compliance_footer, templates::fill, Game, ModelOutput, Templates, Tier};
+use oddsports_shared::{
+    assert_compliant, compliance_footer, templates::fill, Game, ModelOutput, Templates, Tier,
+};
 use std::collections::BTreeSet;
 
 fn stars(n: u8) -> String {
@@ -20,19 +22,29 @@ fn stars(n: u8) -> String {
 }
 
 fn fmt_american(o: i32) -> String {
-    if o > 0 { format!("+{o}") } else { format!("{o}") }
+    if o > 0 {
+        format!("+{o}")
+    } else {
+        format!("{o}")
+    }
 }
 
 /// "Fair moneyline odds (no-vig consensus, 6 books): Celtics -240 · Knicks +205"
 pub fn fair_odds_line(game: &Game, fair: Option<&RealOddsScore>) -> String {
     let Some(f) = fair else { return String::new() };
-    let Some((h, a)) = f.fair_american() else { return String::new() };
+    let Some((h, a)) = f.fair_american() else {
+        return String::new();
+    };
     let draw = f
         .draw_prob
         .and_then(crate::aggregate::prob_to_american)
         .map(|d| format!(" · Draw {}", fmt_american(d)))
         .unwrap_or_default();
-    let adj = if f.factors_applied > 0 { ", adjusted for sourced factors" } else { "" };
+    let adj = if f.factors_applied > 0 {
+        ", adjusted for sourced factors"
+    } else {
+        ""
+    };
     format!(
         "Fair moneyline odds (no-vig consensus of {} books{adj}): {} {} · {} {}{draw} — market agreement {}\n\n",
         f.base.books,
@@ -63,8 +75,14 @@ fn contains_word(hay: &str, needle: &str) -> bool {
     while let Some(i) = hay[from..].find(needle) {
         let s = from + i;
         let e = s + needle.len();
-        let before_ok = hay[..s].chars().next_back().map_or(true, |c| !c.is_alphanumeric());
-        let after_ok = hay[e..].chars().next().map_or(true, |c| !c.is_alphanumeric());
+        let before_ok = hay[..s]
+            .chars()
+            .next_back()
+            .map_or(true, |c| !c.is_alphanumeric());
+        let after_ok = hay[e..]
+            .chars()
+            .next()
+            .map_or(true, |c| !c.is_alphanumeric());
         if before_ok && after_ok {
             return true;
         }
@@ -125,7 +143,10 @@ pub fn render_pick(
             ("sizing", &sizing),
         ],
     );
-    let credit = templates.attribution().map(|a| format!("\n\nData: {a}")).unwrap_or_default();
+    let credit = templates
+        .attribution()
+        .map(|a| format!("\n\nData: {a}"))
+        .unwrap_or_default();
     let core = format!("{body}{credit}");
     // The leak gate checks everything we wrote about the game. The vendor
     // block is exempt: it is a plain alphabetical list, never next to odds.
@@ -179,13 +200,30 @@ mod tests {
     #[test]
     fn raw_per_source_odds_and_book_names_never_appear_in_output() {
         let g = market();
-        let body = render_pick(&Templates::builtin(), &g, &mo(), Tier::Analyst, "Solid spot.", Some(&fair(&g))).unwrap();
+        let body = render_pick(
+            &Templates::builtin(),
+            &g,
+            &mo(),
+            Tier::Analyst,
+            "Solid spot.",
+            Some(&fair(&g)),
+        )
+        .unwrap();
         let lower = body.to_lowercase();
-        for book in ["fanduel", "draftkings", "williamhill", "william hill", "betmgm", "pointsbet"] {
+        for book in [
+            "fanduel",
+            "draftkings",
+            "williamhill",
+            "william hill",
+            "betmgm",
+            "pointsbet",
+        ] {
             assert!(!lower.contains(book), "leaked {book}");
         }
         // none of the raw quoted prices appear
-        for raw in ["-137", "-141", "-139", "-138", "-140", "+117", "+121", "+119", "+118", "+120"] {
+        for raw in [
+            "-137", "-141", "-139", "-138", "-140", "+117", "+121", "+119", "+118", "+120",
+        ] {
             assert!(!body.contains(raw), "raw price {raw} leaked into: {body}");
         }
         // but our fair odds and consensus count do
@@ -196,17 +234,32 @@ mod tests {
     #[test]
     fn leak_gate_blocks_prose_that_names_a_book() {
         let g = market();
-        let err = render_pick(&Templates::builtin(), &g, &mo(), Tier::Free, "FanDuel has the best number.", Some(&fair(&g)))
-            .unwrap_err()
-            .to_string();
+        let err = render_pick(
+            &Templates::builtin(),
+            &g,
+            &mo(),
+            Tier::Free,
+            "FanDuel has the best number.",
+            Some(&fair(&g)),
+        )
+        .unwrap_err()
+        .to_string();
         assert!(err.contains("SOURCE LEAK"), "{err}");
     }
 
     #[test]
     fn leak_gate_catches_spaced_and_underscore_variants() {
         let g = market();
-        for prose in ["William Hill is high", "williamhill_us is high", "williamhill is high", "DRAFTKINGS shows it"] {
-            assert!(assert_no_source_odds(prose, &g).is_err(), "should block: {prose}");
+        for prose in [
+            "William Hill is high",
+            "williamhill_us is high",
+            "williamhill is high",
+            "DRAFTKINGS shows it",
+        ] {
+            assert!(
+                assert_no_source_odds(prose, &g).is_err(),
+                "should block: {prose}"
+            );
         }
     }
 
@@ -231,8 +284,25 @@ mod tests {
     #[test]
     fn default_render_has_no_cta_or_referral() {
         let g = market();
-        let body = render_pick(&Templates::builtin(), &g, &mo(), Tier::Analyst, "ok", Some(&fair(&g))).unwrap().to_lowercase();
-        for bad in ["bet at", "sign up", "referral", "promo", "bonus", "http://", "commission"] {
+        let body = render_pick(
+            &Templates::builtin(),
+            &g,
+            &mo(),
+            Tier::Analyst,
+            "ok",
+            Some(&fair(&g)),
+        )
+        .unwrap()
+        .to_lowercase();
+        for bad in [
+            "bet at",
+            "sign up",
+            "referral",
+            "promo",
+            "bonus",
+            "http://",
+            "commission",
+        ] {
             assert!(!body.contains(bad), "default output contains {bad:?}");
         }
         // the only link allowed is the RG helpline
@@ -245,7 +315,8 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(d.join("pick.md"), "{side}").unwrap();
         let g = market();
-        let t = Templates::with_dir(&d).with_attribution("Market data via The Odds API (https://the-odds-api.com)");
+        let t = Templates::with_dir(&d)
+            .with_attribution("Market data via The Odds API (https://the-odds-api.com)");
         let body = render_pick(&t, &g, &mo(), Tier::Free, "ok", None).unwrap();
         assert!(body.contains("Data: Market data via The Odds API"));
         let none = render_pick(&Templates::builtin(), &g, &mo(), Tier::Free, "ok", None).unwrap();
@@ -281,7 +352,15 @@ mod tests {
     fn prose_naming_a_book_is_still_blocked_even_when_that_book_is_a_vendor() {
         let g = market();
         let t = Templates::builtin().with_vendors(vendors());
-        let err = render_pick(&t, &g, &mo(), Tier::Free, "FanDuel has the best number.", None).unwrap_err();
+        let err = render_pick(
+            &t,
+            &g,
+            &mo(),
+            Tier::Free,
+            "FanDuel has the best number.",
+            None,
+        )
+        .unwrap_err();
         assert!(err.to_string().contains("SOURCE LEAK"));
     }
 
@@ -291,9 +370,18 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(d.join("pick.md"), "{side}").unwrap();
         let g = market();
-        let with = render_pick(&Templates::with_dir(&d).with_vendors(vendors()), &g, &mo(), Tier::Free, "ok", None).unwrap();
+        let with = render_pick(
+            &Templates::with_dir(&d).with_vendors(vendors()),
+            &g,
+            &mo(),
+            Tier::Free,
+            "ok",
+            None,
+        )
+        .unwrap();
         assert!(with.contains("Sportsbooks:") && with.contains("no endorsement"));
-        let without = render_pick(&Templates::with_dir(&d), &g, &mo(), Tier::Free, "ok", None).unwrap();
+        let without =
+            render_pick(&Templates::with_dir(&d), &g, &mo(), Tier::Free, "ok", None).unwrap();
         assert!(!without.contains("Sportsbooks:"));
     }
 
@@ -301,15 +389,25 @@ mod tests {
     fn vendor_free_output_is_byte_identical_to_before() {
         let g = market();
         let a = render_pick(&Templates::builtin(), &g, &mo(), Tier::Starter, "ok", None).unwrap();
-        let b = render_pick(&Templates::builtin().with_vendors(Default::default()), &g, &mo(), Tier::Starter, "ok", None).unwrap();
+        let b = render_pick(
+            &Templates::builtin().with_vendors(Default::default()),
+            &g,
+            &mo(),
+            Tier::Starter,
+            "ok",
+            None,
+        )
+        .unwrap();
         assert_eq!(a, b);
     }
 
     #[test]
     fn sizing_only_for_analyst_and_up() {
         let g = market();
-        let free = render_pick(&Templates::builtin(), &g, &mo(), Tier::Starter, "ok", None).unwrap();
-        let analyst = render_pick(&Templates::builtin(), &g, &mo(), Tier::Analyst, "ok", None).unwrap();
+        let free =
+            render_pick(&Templates::builtin(), &g, &mo(), Tier::Starter, "ok", None).unwrap();
+        let analyst =
+            render_pick(&Templates::builtin(), &g, &mo(), Tier::Analyst, "ok", None).unwrap();
         assert!(!free.contains("Suggested size"));
         assert!(analyst.contains("Suggested size: 1u"));
     }
@@ -320,7 +418,8 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(d.join("pick.md"), "PRIVATE LAYOUT :: {side} :: {matchup}").unwrap();
         let g = market();
-        let body = render_pick(&Templates::with_dir(&d), &g, &mo(), Tier::Free, "ok", None).unwrap();
+        let body =
+            render_pick(&Templates::with_dir(&d), &g, &mo(), Tier::Free, "ok", None).unwrap();
         assert!(body.starts_with("PRIVATE LAYOUT :: Celtics -4.5 :: Knicks @ Celtics"));
         assert!(body.contains("is not a sportsbook"));
         assert!(body.contains("1-800-GAMBLER"));

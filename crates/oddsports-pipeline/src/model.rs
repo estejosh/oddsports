@@ -23,10 +23,19 @@ const STEAM_THRESHOLD: f64 = 1.0; // points of median movement = steam
 pub fn run_model(games: &[Game], history: &HashMap<String, Vec<LinePoint>>) -> Vec<ModelOutput> {
     let mut outputs: Vec<ModelOutput> = games
         .iter()
-        .filter_map(|g| analyze_spread(g, history.get(g.id.as_str()).map(Vec::as_slice).unwrap_or(&[])))
+        .filter_map(|g| {
+            analyze_spread(
+                g,
+                history.get(g.id.as_str()).map(Vec::as_slice).unwrap_or(&[]),
+            )
+        })
         .collect();
     // Highest edge first — if the token budget degrades, we drop from the tail.
-    outputs.sort_by(|a, b| b.edge_pct.partial_cmp(&a.edge_pct).unwrap_or(std::cmp::Ordering::Equal));
+    outputs.sort_by(|a, b| {
+        b.edge_pct
+            .partial_cmp(&a.edge_pct)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     outputs
 }
 
@@ -67,9 +76,15 @@ fn analyze_spread(game: &Game, history: &[LinePoint]) -> Option<ModelOutput> {
     let suggested_units = suggested_units.min(MAX_UNITS);
 
     let (pick_team, side) = if market_line > fair_line {
-        (PickTeam::Home, format!("{} {}", game.home, fmt_line(market_line)))
+        (
+            PickTeam::Home,
+            format!("{} {}", game.home, fmt_line(market_line)),
+        )
     } else {
-        (PickTeam::Away, format!("{} {}", game.away, fmt_line(-market_line)))
+        (
+            PickTeam::Away,
+            format!("{} {}", game.away, fmt_line(-market_line)),
+        )
     };
 
     // Never name the book: published output carries consensus, not per-source prices.
@@ -101,19 +116,31 @@ fn analyze_spread(game: &Game, history: &[LinePoint]) -> Option<ModelOutput> {
             let agrees = steam_on_home == (pick_team == PickTeam::Home);
             factors.push(Factor {
                 name: "line steam".into(),
-                direction: if agrees { FactorDirection::For } else { FactorDirection::Against },
+                direction: if agrees {
+                    FactorDirection::For
+                } else {
+                    FactorDirection::Against
+                },
                 weight: (movement.abs() / 2.0).min(1.0),
                 detail: format!(
                     "market median moved {} → {} over {} snapshots ({})",
                     fmt_line(first.line),
                     fmt_line(last.line),
                     history.len(),
-                    if agrees { "toward our side" } else { "against our side" }
+                    if agrees {
+                        "toward our side"
+                    } else {
+                        "against our side"
+                    }
                 ),
                 source: "internal:line_history".into(),
                 as_of: history.last().map(|p| p.at.clone()).unwrap_or(now),
             });
-            confidence = if agrees { (confidence + 1).min(5) } else { confidence.saturating_sub(1).max(1) };
+            confidence = if agrees {
+                (confidence + 1).min(5)
+            } else {
+                confidence.saturating_sub(1).max(1)
+            };
         }
     }
 
@@ -121,7 +148,10 @@ fn analyze_spread(game: &Game, history: &[LinePoint]) -> Option<ModelOutput> {
     factors.retain(Factor::is_sourced);
 
     let line_history = if history.is_empty() {
-        vec![LinePoint { at: Utc::now().to_rfc3339(), line: market_line }]
+        vec![LinePoint {
+            at: Utc::now().to_rfc3339(),
+            line: market_line,
+        }]
     } else {
         history.to_vec()
     };

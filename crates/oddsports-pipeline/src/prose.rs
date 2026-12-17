@@ -58,8 +58,10 @@ pub async fn write_pick_prose(
     }
 
     let cfg = AiConfig::from_env();
-    let (Some(url), Some(llm_model)) = (cfg.chat_url(), cfg.model_for(tier >= Tier::Analyst).map(str::to_string))
-    else {
+    let (Some(url), Some(llm_model)) = (
+        cfg.chat_url(),
+        cfg.model_for(tier >= Tier::Analyst).map(str::to_string),
+    ) else {
         tracing::warn!("AI_API_BASE / AI_MODEL_* not configured — using template prose");
         return Ok(template_fallback(model_out));
     };
@@ -72,7 +74,10 @@ pub async fn write_pick_prose(
 
     let user_content = format!(
         "Depth: {depth}\nGame: {} @ {} ({:?}, starts {})\nModel output:\n{}",
-        game.away, game.home, game.sport, game.starts_at,
+        game.away,
+        game.home,
+        game.sport,
+        game.starts_at,
         serde_json::to_string_pretty(model_out)?
     );
 
@@ -121,7 +126,11 @@ pub async fn write_pick_prose(
             }
             if !status.is_success() {
                 // Other 4xx = config problem (bad key, unknown model) — surface it loudly.
-                bail!("inference endpoint {}: {}", status, res.text().await.unwrap_or_default());
+                bail!(
+                    "inference endpoint {}: {}",
+                    status,
+                    res.text().await.unwrap_or_default()
+                );
             }
             parsed = Some(res.json().await?);
             break;
@@ -130,7 +139,11 @@ pub async fn write_pick_prose(
             tracing::warn!(game = %game.id, tier = ?tier, "inference unreachable — template fallback");
             return Ok(template_fallback(model_out));
         };
-        budget.record(&llm_model, parsed.usage.prompt_tokens, parsed.usage.completion_tokens)?;
+        budget.record(
+            &llm_model,
+            parsed.usage.prompt_tokens,
+            parsed.usage.completion_tokens,
+        )?;
         totals.0 += parsed.usage.prompt_tokens;
         totals.1 += parsed.usage.completion_tokens;
 
@@ -149,7 +162,11 @@ pub async fn write_pick_prose(
         // Lint the LLM's output too — the system prompt forbids banned phrases but we verify.
         let violations = lint_content(&text);
         if violations.is_empty() {
-            return Ok(ProseResult { text, input_tokens: totals.0, output_tokens: totals.1 });
+            return Ok(ProseResult {
+                text,
+                input_tokens: totals.0,
+                output_tokens: totals.1,
+            });
         }
         let phrases: Vec<String> = violations.iter().map(|v| v.phrase.clone()).collect();
         tracing::warn!(model = %llm_model, lint_attempt, phrases = ?phrases, "prose failed compliance lint");
@@ -162,7 +179,11 @@ pub async fn write_pick_prose(
 
     // Compliance is a hard gate; readability is not. Publish the template.
     tracing::warn!(game = %game.id, tier = ?tier, "prose fell back to template after lint retries");
-    Ok(ProseResult { input_tokens: totals.0, output_tokens: totals.1, ..template_fallback(model_out) })
+    Ok(ProseResult {
+        input_tokens: totals.0,
+        output_tokens: totals.1,
+        ..template_fallback(model_out)
+    })
 }
 
 #[cfg(test)]

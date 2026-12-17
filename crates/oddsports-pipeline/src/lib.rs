@@ -42,7 +42,12 @@ const FREE_PICK_COUNT: usize = 5;
 
 fn env_flag(name: &str) -> bool {
     std::env::var(name)
-        .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+        .map(|v| {
+            matches!(
+                v.trim().to_ascii_lowercase().as_str(),
+                "1" | "true" | "yes" | "on"
+            )
+        })
         .unwrap_or(false)
 }
 
@@ -95,8 +100,10 @@ pub async fn run_daily_pipeline(date: NaiveDate) -> Result<DailySlate> {
     // Forecast ledger: the home-win probability we publish, per game. Starts
     // at the market-derived score; games that get sourced factors are
     // upgraded to the real odds score in the loop below.
-    let mut final_probs: HashMap<String, f64> =
-        odds_scores.iter().map(|(id, s)| (id.clone(), s.home_prob)).collect();
+    let mut final_probs: HashMap<String, f64> = odds_scores
+        .iter()
+        .map(|(id, s)| (id.clone(), s.home_prob))
+        .collect();
 
     // Refresh sourced documents for AI factors (no-op unless enabled + configured).
     if ai_factors_on {
@@ -104,8 +111,8 @@ pub async fn run_daily_pipeline(date: NaiveDate) -> Result<DailySlate> {
     }
 
     let model_outputs = model::run_model(&games, &history); // sorted best-edge first
-    // Prose is the cost + latency driver (calls = picks × tier depths), so the
-    // slate takes only the best N edges. Raise the cap as inference throughput allows.
+                                                            // Prose is the cost + latency driver (calls = picks × tier depths), so the
+                                                            // slate takes only the best N edges. Raise the cap as inference throughput allows.
     let max_picks: usize = std::env::var("MAX_PICKS_PER_DAY")
         .ok()
         .and_then(|v| v.parse().ok())
@@ -117,7 +124,10 @@ pub async fn run_daily_pipeline(date: NaiveDate) -> Result<DailySlate> {
     let mut stats = GenerationStats::default();
 
     for (i, mo) in model_outputs.iter().take(max_picks).enumerate() {
-        let game = games.iter().find(|g| g.id == mo.game_id).expect("game exists");
+        let game = games
+            .iter()
+            .find(|g| g.id == mo.game_id)
+            .expect("game exists");
 
         // Stage 4: sourced AI factors (off unless enabled AND documents exist).
         let mut ai_factors = Vec::new();
@@ -162,7 +172,8 @@ pub async fn run_daily_pipeline(date: NaiveDate) -> Result<DailySlate> {
 
         for &tier in tiers {
             let started = std::time::Instant::now();
-            let prose = prose::write_pick_prose(&client, game, &mo_for_prose, tier, &mut budget).await?;
+            let prose =
+                prose::write_pick_prose(&client, game, &mo_for_prose, tier, &mut budget).await?;
             tracing::info!(
                 pick = i + 1,
                 taking,
@@ -176,7 +187,14 @@ pub async fn run_daily_pipeline(date: NaiveDate) -> Result<DailySlate> {
 
             // Stage 6: render + hard gates. If the LLM's prose names a book,
             // swap in the deterministic template rather than ship or abort.
-            let body = match publish::render_pick(&templates, game, mo, tier, &prose.text, fair.as_ref()) {
+            let body = match publish::render_pick(
+                &templates,
+                game,
+                mo,
+                tier,
+                &prose.text,
+                fair.as_ref(),
+            ) {
                 Ok(b) => b,
                 Err(e) if e.to_string().contains("SOURCE LEAK") => {
                     tracing::warn!(game = %game.id, error = %e, "prose named a book — template fallback");
@@ -210,7 +228,11 @@ pub async fn run_daily_pipeline(date: NaiveDate) -> Result<DailySlate> {
     }
 
     stats.cost_usd = budget.spent();
-    let slate = DailySlate { date: date_str.clone(), picks, generation: stats };
+    let slate = DailySlate {
+        date: date_str.clone(),
+        picks,
+        generation: stats,
+    };
     store::save_slate(&db, &slate)?;
     tracing::info!(
         blocks = slate.picks.len(),

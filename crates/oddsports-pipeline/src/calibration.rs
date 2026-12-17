@@ -37,7 +37,11 @@ pub fn log_loss(fs: &[Forecast]) -> Option<f64> {
         .iter()
         .map(|f| {
             let p = f.prob.clamp(EPS, 1.0 - EPS);
-            if f.happened { -p.ln() } else { -(1.0 - p).ln() }
+            if f.happened {
+                -p.ln()
+            } else {
+                -(1.0 - p).ln()
+            }
         })
         .sum();
     Some(sum / fs.len() as f64)
@@ -71,8 +75,14 @@ mod tests {
 
     #[test]
     fn brier_perfect_and_worst() {
-        assert!(close(brier_score(&[f(1.0, true), f(0.0, false)]).unwrap(), 0.0));
-        assert!(close(brier_score(&[f(1.0, false), f(0.0, true)]).unwrap(), 1.0));
+        assert!(close(
+            brier_score(&[f(1.0, true), f(0.0, false)]).unwrap(),
+            0.0
+        ));
+        assert!(close(
+            brier_score(&[f(1.0, false), f(0.0, true)]).unwrap(),
+            1.0
+        ));
     }
 
     #[test]
@@ -84,13 +94,18 @@ mod tests {
     #[test]
     fn brier_known_value() {
         // (0.8-1)^2 = 0.04 ; (0.3-0)^2 = 0.09 ; mean = 0.065
-        assert!(close(brier_score(&[f(0.8, true), f(0.3, false)]).unwrap(), 0.065));
+        assert!(close(
+            brier_score(&[f(0.8, true), f(0.3, false)]).unwrap(),
+            0.065
+        ));
     }
 
     #[test]
     fn well_calibrated_beats_overconfident() {
         // outcomes: 7 of 10 happen. Honest 0.7 vs reckless 0.99
-        let outcomes = [true, true, true, true, true, true, true, false, false, false];
+        let outcomes = [
+            true, true, true, true, true, true, true, false, false, false,
+        ];
         let honest: Vec<_> = outcomes.iter().map(|&h| f(0.7, h)).collect();
         let reckless: Vec<_> = outcomes.iter().map(|&h| f(0.99, h)).collect();
         assert!(brier_score(&honest).unwrap() < brier_score(&reckless).unwrap());
@@ -107,7 +122,10 @@ mod tests {
     fn log_loss_known_value() {
         // -ln(0.8) and -ln(1-0.3)
         let expect = (-(0.8f64).ln() + -(0.7f64).ln()) / 2.0;
-        assert!(close(log_loss(&[f(0.8, true), f(0.3, false)]).unwrap(), expect));
+        assert!(close(
+            log_loss(&[f(0.8, true), f(0.3, false)]).unwrap(),
+            expect
+        ));
     }
 
     #[test]
@@ -127,6 +145,9 @@ mod tests {
     fn clv_positive_when_market_moves_to_our_side() {
         assert!(close(clv_pp(0.50, 0.53), 3.0));
         assert!(clv_pp(0.50, 0.47) < 0.0);
-        assert!(close(mean_clv_pp(&[(0.50, 0.53), (0.60, 0.59)]).unwrap(), 1.0));
+        assert!(close(
+            mean_clv_pp(&[(0.50, 0.53), (0.60, 0.59)]).unwrap(),
+            1.0
+        ));
     }
 }

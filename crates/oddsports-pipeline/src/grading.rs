@@ -48,7 +48,10 @@ pub struct FinalScore {
 /// Odds-API scores: FALLBACK only. ESPN grades first (see grade_slate), so this
 /// runs only for picks ESPN could not settle, and stops at the monthly reserve.
 pub async fn fetch_final_scores(sports: &[oddsports_shared::Sport]) -> Result<Vec<FinalScore>> {
-    let (Ok(base), Ok(key)) = (std::env::var("ODDS_API_BASE"), std::env::var("ODDS_API_KEY")) else {
+    let (Ok(base), Ok(key)) = (
+        std::env::var("ODDS_API_BASE"),
+        std::env::var("ODDS_API_KEY"),
+    ) else {
         tracing::warn!("ODDS_API_* not configured — cannot grade");
         return Ok(vec![]);
     };
@@ -94,7 +97,9 @@ pub async fn fetch_final_scores(sports: &[oddsports_shared::Sport]) -> Result<Ve
                 })
             };
             let away_team = ev["away_team"].as_str().unwrap_or_default();
-            let (Some(home_score), Some(away_score)) = (parse_score(home_team), parse_score(away_team)) else {
+            let (Some(home_score), Some(away_score)) =
+                (parse_score(home_team), parse_score(away_team))
+            else {
                 continue;
             };
             scores.push(FinalScore {
@@ -129,7 +134,11 @@ pub async fn grade_slate(db: &Connection, date: &str) -> Result<usize> {
     let client = reqwest::Client::new();
     let mut dates = vec![date.to_string()];
     if let Ok(d) = chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d") {
-        dates.push((d + chrono::Duration::days(1)).format("%Y-%m-%d").to_string());
+        dates.push(
+            (d + chrono::Duration::days(1))
+                .format("%Y-%m-%d")
+                .to_string(),
+        );
     }
     let public = crate::scores::fetch_public_scores(&client, &sports, &dates).await?;
 
@@ -288,7 +297,9 @@ pub fn build_reveal_post(db: &Connection, date: &str) -> Result<String> {
         .collect::<std::result::Result<_, _>>()?;
 
     if rows.is_empty() {
-        return Ok(format!("📊 **The Record — {date}**\n\nNo settled picks yet."));
+        return Ok(format!(
+            "📊 **The Record — {date}**\n\nNo settled picks yet."
+        ));
     }
 
     let rec = rolling_record(db)?;
@@ -300,7 +311,9 @@ pub fn build_reveal_post(db: &Connection, date: &str) -> Result<String> {
             "loss" => "❌",
             _ => "➖",
         };
-        let clv_str = clv.map(|c| format!(" · CLV {}{c}", if c > 0.0 { "+" } else { "" })).unwrap_or_default();
+        let clv_str = clv
+            .map(|c| format!(" · CLV {}{c}", if c > 0.0 { "+" } else { "" }))
+            .unwrap_or_default();
         out.push(format!(
             "{icon} {side} — {} ({}{delta}u{clv_str})",
             result.to_uppercase(),
@@ -313,10 +326,16 @@ pub fn build_reveal_post(db: &Connection, date: &str) -> Result<String> {
         "**Rolling: {}-{}{}, {}{}u{}** (all picks since launch — losses included, always)",
         rec.wins,
         rec.losses,
-        if rec.pushes > 0 { format!("-{}", rec.pushes) } else { String::new() },
+        if rec.pushes > 0 {
+            format!("-{}", rec.pushes)
+        } else {
+            String::new()
+        },
         if rec.units_net > 0.0 { "+" } else { "" },
         rec.units_net,
-        rec.avg_clv.map(|c| format!(", avg CLV {c}")).unwrap_or_default(),
+        rec.avg_clv
+            .map(|c| format!(", avg CLV {c}"))
+            .unwrap_or_default(),
     ));
     let calibration = crate::forecasts::calibration_line(db)?;
     if !calibration.is_empty() {

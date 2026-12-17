@@ -70,15 +70,20 @@ pub async fn settle(db: &Connection, date: &str) -> Result<usize> {
     sports.sort_by_key(|s| s.odds_api_key());
     sports.dedup();
 
-    let api: HashMap<String, crate::grading::FinalScore> = crate::grading::fetch_final_scores(&sports)
-        .await?
-        .into_iter()
-        .map(|s| (s.game_id.clone(), s))
-        .collect();
+    let api: HashMap<String, crate::grading::FinalScore> =
+        crate::grading::fetch_final_scores(&sports)
+            .await?
+            .into_iter()
+            .map(|s| (s.game_id.clone(), s))
+            .collect();
     let client = reqwest::Client::new();
     let mut dates = vec![date.to_string()];
     if let Ok(d) = chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d") {
-        dates.push((d + chrono::Duration::days(1)).format("%Y-%m-%d").to_string());
+        dates.push(
+            (d + chrono::Duration::days(1))
+                .format("%Y-%m-%d")
+                .to_string(),
+        );
     }
     let public = crate::scores::fetch_public_scores(&client, &sports, &dates).await?;
 
@@ -106,9 +111,11 @@ pub async fn settle(db: &Connection, date: &str) -> Result<usize> {
 }
 
 fn matchup_is_draw_sport(db: &Connection, game_id: &str) -> bool {
-    db.query_row("SELECT sport FROM forecasts WHERE game_id = ?1", params![game_id], |r| {
-        r.get::<_, String>(0)
-    })
+    db.query_row(
+        "SELECT sport FROM forecasts WHERE game_id = ?1",
+        params![game_id],
+        |r| r.get::<_, String>(0),
+    )
     .ok()
     .and_then(|s| serde_json::from_str::<Sport>(&s).ok())
     .map(|s| matches!(s, Sport::SoccerEpl | Sport::SoccerUcl))
@@ -117,9 +124,13 @@ fn matchup_is_draw_sport(db: &Connection, game_id: &str) -> bool {
 
 pub fn settled_forecasts(db: &Connection) -> Result<Vec<Forecast>> {
     ensure_table(db)?;
-    let mut stmt = db.prepare("SELECT home_prob, home_won FROM forecasts WHERE home_won IS NOT NULL")?;
+    let mut stmt =
+        db.prepare("SELECT home_prob, home_won FROM forecasts WHERE home_won IS NOT NULL")?;
     let rows = stmt.query_map([], |r| {
-        Ok(Forecast { prob: r.get(0)?, happened: r.get::<_, i64>(1)? != 0 })
+        Ok(Forecast {
+            prob: r.get(0)?,
+            happened: r.get::<_, i64>(1)? != 0,
+        })
     })?;
     Ok(rows.collect::<std::result::Result<_, _>>()?)
 }
@@ -173,7 +184,9 @@ mod tests {
         let d = db();
         record(&d, "2026-01-01", &game("g1"), 0.60).unwrap();
         record(&d, "2026-01-02", &game("g1"), 0.90).unwrap();
-        let p: f64 = d.query_row("SELECT home_prob FROM forecasts", [], |r| r.get(0)).unwrap();
+        let p: f64 = d
+            .query_row("SELECT home_prob FROM forecasts", [], |r| r.get(0))
+            .unwrap();
         assert!((p - 0.60).abs() < 1e-12);
     }
 

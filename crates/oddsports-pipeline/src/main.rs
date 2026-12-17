@@ -9,7 +9,8 @@ async fn main() -> Result<()> {
         Some("snapshot") => match oddsports_pipeline::run_snapshot().await {
             Ok(rows) => println!("snapshot: {rows} line rows saved"),
             Err(e) => {
-                oddsports_pipeline::sources::alert(&format!("oddsports snapshot failed: {e}")).await;
+                oddsports_pipeline::sources::alert(&format!("oddsports snapshot failed: {e}"))
+                    .await;
                 return Err(e);
             }
         },
@@ -31,7 +32,8 @@ async fn main() -> Result<()> {
             let mut db = oddsports_pipeline::store::open_db()?;
             if !dry {
                 let stamp = chrono::Utc::now().format("%Y%m%dT%H%M%SZ");
-                let path = std::env::var("DATABASE_PATH").unwrap_or_else(|_| "./data/oddsports.sqlite".into());
+                let path = std::env::var("DATABASE_PATH")
+                    .unwrap_or_else(|_| "./data/oddsports.sqlite".into());
                 let backup = format!("{path}.pre-scrub-{stamp}");
                 oddsports_pipeline::maintenance::backup_to(&db, &backup)?;
                 println!("backup written: {backup}");
@@ -48,10 +50,13 @@ async fn main() -> Result<()> {
         }
         // Default: full daily generation pass.
         _ => {
-            let slate = match oddsports_pipeline::run_daily_pipeline(oddsports_pipeline::today()).await {
+            let slate = match oddsports_pipeline::run_daily_pipeline(oddsports_pipeline::today())
+                .await
+            {
                 Ok(s) => s,
                 Err(e) => {
-                    oddsports_pipeline::sources::alert(&format!("oddsports daily run failed: {e}")).await;
+                    oddsports_pipeline::sources::alert(&format!("oddsports daily run failed: {e}"))
+                        .await;
                     return Err(e);
                 }
             };

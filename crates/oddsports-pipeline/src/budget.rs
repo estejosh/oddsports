@@ -41,8 +41,14 @@ impl TokenBudget {
     }
 
     /// Record a call's usage; returns its cost. Logs an alert once at threshold.
-    pub fn record(&mut self, model: &str, input_tokens: u64, output_tokens: u64) -> anyhow::Result<f64> {
-        let (inp, out) = pricing(model).ok_or_else(|| anyhow::anyhow!("unknown model pricing: {model}"))?;
+    pub fn record(
+        &mut self,
+        model: &str,
+        input_tokens: u64,
+        output_tokens: u64,
+    ) -> anyhow::Result<f64> {
+        let (inp, out) =
+            pricing(model).ok_or_else(|| anyhow::anyhow!("unknown model pricing: {model}"))?;
         let cost = (input_tokens as f64 * inp + output_tokens as f64 * out) / 1_000_000.0;
         self.spent_usd += cost;
         if !self.alerted && self.spent_usd >= self.ceiling_usd * self.alert_threshold {

@@ -6,7 +6,8 @@ use anyhow::{bail, Result};
 use regex::Regex;
 use std::sync::OnceLock;
 
-pub const RG_DISCLOSURE: &str = "🔞 21+ (or legal betting age in your jurisdiction). Gambling involves risk — \
+pub const RG_DISCLOSURE: &str =
+    "🔞 21+ (or legal betting age in your jurisdiction). Gambling involves risk — \
 never bet more than you can afford to lose. If you or someone you know has a gambling problem, \
 call 1-800-GAMBLER (US) or visit https://www.begambleaware.org.";
 
@@ -21,7 +22,8 @@ pub const NEUTRALITY_MARKER: &str = "is not a sportsbook";
 pub const ANALYSIS_HEADLINE: &str = "Analysis, not betting advice.";
 
 // NB: worded to pass our own banned-phrase lint (no "guarantee[d]").
-pub const ANALYSIS_DISCLAIMER: &str = "Analysis, not betting advice. All content is analysis and opinion \
+pub const ANALYSIS_DISCLAIMER: &str =
+    "Analysis, not betting advice. All content is analysis and opinion \
 for entertainment purposes. No outcome is ever certain; nothing here is financial advice.";
 
 /// Language implying certainty is a regulatory and reputational hazard.
@@ -92,7 +94,10 @@ pub fn assert_compliant(full_issue_body: &str) -> Result<()> {
         missing.push("analysis disclaimer");
     }
     if !missing.is_empty() {
-        bail!("COMPLIANCE BLOCK — missing required blocks: {}", missing.join(", "));
+        bail!(
+            "COMPLIANCE BLOCK — missing required blocks: {}",
+            missing.join(", ")
+        );
     }
     let violations = lint_content(full_issue_body);
     if !violations.is_empty() {
@@ -170,7 +175,10 @@ mod tests {
 
     #[test]
     fn passes_clean_content() {
-        let body = format!("Chiefs -3.5 looks strong per the model.{}", compliance_footer());
+        let body = format!(
+            "Chiefs -3.5 looks strong per the model.{}",
+            compliance_footer()
+        );
         assert!(assert_compliant(&body).is_ok());
     }
 
