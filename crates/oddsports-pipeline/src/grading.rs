@@ -85,8 +85,8 @@ pub async fn fetch_final_scores(sports: &[oddsports_shared::Sport]) -> Result<Ve
                 game_id: ev["id"].as_str().unwrap_or_default().to_string(),
                 home_score,
                 away_score,
-                // The scores endpoint does not carry a closing line; grading
-                // falls back to the latest available pre-game snapshot.
+                // The scores endpoint has no closing line; grade_slate fills it
+                // from our own pre-game snapshot (store::closing_spread).
                 closing_spread: None,
             });
         }
